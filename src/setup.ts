@@ -297,5 +297,5 @@ const server = Bun.serve({
 });
 
 const setupUrl = `http://127.0.0.1:${server.port}`;
-console.log(`\n✨ واجهة إعداد المعلم رشدان جاهزة على:\n   ${setupUrl}\n`);
+console.log(`\n✨ واجهة إعداد بوت تليجرام جاهزة على:\n   ${setupUrl}\n`);
 console.log("اضغط Ctrl+C لإغلاق واجهة الإعداد بعد الانتهاء (البوت سيبقى يعمل في الخلفية).\n");

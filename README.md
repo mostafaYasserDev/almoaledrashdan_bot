@@ -102,6 +102,17 @@ irm https://raw.githubusercontent.com/mostafaYasserDev/almoaledrashdan_bot/main/
 ```
 *(أو نزّل ملف `install.bat` من الريبو واضغط عليه ضغطة مزدوجة).*
 
+### 📱 التشغيل على الهاتف (Android Termux / iOS):
+- **أندرويد (عبر Termux + Ubuntu)**:
+  1. ثبّت تطبيق **Termux** (من F-Droid) وامنحه استثناء البطارية + فعّل `termux-wake-lock`.
+  2. شغّل داخله:
+     ```bash
+     pkg update && pkg install -y proot-distro curl git
+     proot-distro install ubuntu
+     proot-distro login ubuntu -- bash -c "apt update && apt install -y curl git unzip && curl -fsSL https://raw.githubusercontent.com/mostafaYasserDev/almoaledrashdan_bot/main/setup.sh | bash"
+     ```
+- **iPhone (iOS)**: لا يسمح iOS بتشغيل خدمات خلفية دائمة محلياً؛ الأفضل تشغيل البوت على لابتوب أو سيرفر (VPS) واستخدامه من تليجرام على الآيفون.
+
 ---
 
 ### 💡 ملاحظات سريعة:
