@@ -5,16 +5,49 @@ import { parseSchedule } from "../reminders";
 import * as state from "../state";
 import { isChatAdmin } from "./groups";
 
-type PendingInput =
-  | { kind: "channel_post"; chatId: string }
-  | { kind: "channel_sched_time"; chatId: string }
-  | { kind: "channel_sched_body"; chatId: string; due: number; repeatSpec: string | null }
-  | { kind: "rules"; chatId: string }
-  | { kind: "welcome"; chatId: string }
-  | { kind: "filter"; chatId: string }
-  | { kind: "blacklist"; chatId: string };
+type PendingPayload =
+  | { kind: "channel_post"; chatId: string; backCb: string }
+  | { kind: "channel_sched_time"; chatId: string; backCb: string }
+  | { kind: "channel_sched_body"; chatId: string; due: number; repeatSpec: string | null; backCb: string }
+  | { kind: "rules"; chatId: string; backCb: string }
+  | { kind: "welcome"; chatId: string; backCb: string }
+  | { kind: "filter"; chatId: string; backCb: string }
+  | { kind: "blacklist"; chatId: string; backCb: string };
 
+type PendingInput = PendingPayload & {
+  bannerMsgId?: number;
+  createdAt: number;
+};
+
+const PENDING_TTL_MS = 10 * 60_000;
+const CANCEL_BTN_TEXT = "❌ إلغاء العملية الحالية";
 const pendingInputs = new Map<number, PendingInput>(); // adminUserId -> pending input
+
+export async function clearPendingInput(bot: Bot, uid: number, notifyText?: string): Promise<boolean> {
+  const prev = pendingInputs.get(uid);
+  if (!prev) return false;
+  pendingInputs.delete(uid);
+  if (prev.bannerMsgId) {
+    await bot.api.unpinChatMessage(uid, prev.bannerMsgId).catch(() => {});
+    await bot.api.editMessageReplyMarkup(uid, prev.bannerMsgId, { reply_markup: undefined }).catch(() => {});
+  }
+  if (notifyText) {
+    await bot.api.sendMessage(uid, notifyText, { parse_mode: "HTML" }).catch(() => {});
+  }
+  return true;
+}
+
+async function enterPendingInput(bot: Bot, uid: number, payload: PendingPayload, promptText: string) {
+  await clearPendingInput(bot, uid);
+  const kb = new InlineKeyboard().text("❌ إلغاء والرجوع", "gcancelinput");
+  const sent = await bot.api.sendMessage(
+    uid,
+    `${promptText}\n\n<i>⏳ ينتهي تلقائياً بعد 10 دقائق أو عند استخدام /new أو /menu.</i>`,
+    { parse_mode: "HTML", reply_markup: kb }
+  );
+  await bot.api.pinChatMessage(uid, sent.message_id, { disable_notification: true }).catch(() => {});
+  pendingInputs.set(uid, { ...payload, bannerMsgId: sent.message_id, createdAt: Date.now() });
+}
 
 export async function getAdminManagedChats(bot: Bot, userId: number): Promise<state.ManagedChatRow[]> {
   const all = state.listManagedChats(true);
@@ -204,21 +237,25 @@ export async function tryHandleChannelPostInput(bot: Bot, ctx: Context): Promise
   const pending = pendingInputs.get(uid);
   if (!pending) return false;
 
+  if (Date.now() - pending.createdAt > PENDING_TTL_MS) {
+    await clearPendingInput(bot, uid, "⏰ انتهت مهلة الإدخال تلقائياً، وتم توجيه رسالتك للمعلم رشدان.");
+    return false;
+  }
+
   const text = msg.text?.trim() ?? msg.caption?.trim() ?? "";
-  if (text === "إلغاء" || text === "/cancel") {
-    pendingInputs.delete(uid);
-    await ctx.reply("تم الإلغاء.");
+  if (text === "إلغاء" || text === "/cancel" || text === CANCEL_BTN_TEXT) {
+    await clearPendingInput(bot, uid, "❎ تم إلغاء العملية والعودة للمعلم رشدان.");
     return true;
   }
 
   if (!(await isChatAdmin(bot, pending.chatId, uid))) {
-    pendingInputs.delete(uid);
+    await clearPendingInput(bot, uid);
     await ctx.reply("⚠️ مفيش صلاحية لإدارة الشات ده.");
     return true;
   }
 
   if (pending.kind === "rules") {
-    pendingInputs.delete(uid);
+    await clearPendingInput(bot, uid);
     const chat = state.getManagedChat(pending.chatId);
     if (chat && text) {
       const updated = state.upsertManagedChat(chat.chat_id, chat.type, chat.title, chat.active, { rulesText: text });
@@ -229,7 +266,7 @@ export async function tryHandleChannelPostInput(bot: Bot, ctx: Context): Promise
   }
 
   if (pending.kind === "welcome") {
-    pendingInputs.delete(uid);
+    await clearPendingInput(bot, uid);
     const chat = state.getManagedChat(pending.chatId);
     if (chat && text) {
       const updated = state.upsertManagedChat(chat.chat_id, chat.type, chat.title, chat.active, { welcomeText: text });
@@ -242,10 +279,14 @@ export async function tryHandleChannelPostInput(bot: Bot, ctx: Context): Promise
   if (pending.kind === "filter") {
     const parts = text.split("|").map((s) => s.trim());
     if (parts.length < 2 || !parts[0] || !parts[1]) {
-      await ctx.reply("⚠️ ابعت الفلتر بالصيغة دي:\n<code>الكلمة | الرد التلقائي</code>", { parse_mode: "HTML" });
+      const kb = new InlineKeyboard().text("❌ إلغاء والرجوع", "gcancelinput");
+      await ctx.reply("⚠️ ابعت الفلتر بالصيغة دي:\n<code>الكلمة | الرد التلقائي</code>", {
+        parse_mode: "HTML",
+        reply_markup: kb,
+      });
       return true;
     }
-    pendingInputs.delete(uid);
+    await clearPendingInput(bot, uid);
     state.setGroupFilter(pending.chatId, parts[0], parts.slice(1).join(" | "));
     const chat = state.getManagedChat(pending.chatId);
     if (chat) {
@@ -256,7 +297,7 @@ export async function tryHandleChannelPostInput(bot: Bot, ctx: Context): Promise
   }
 
   if (pending.kind === "blacklist") {
-    pendingInputs.delete(uid);
+    await clearPendingInput(bot, uid);
     const chat = state.getManagedChat(pending.chatId);
     if (chat && text) {
       const words = [...new Set([...chat.settings.blacklist, text.toLowerCase()])];
@@ -270,23 +311,30 @@ export async function tryHandleChannelPostInput(bot: Bot, ctx: Context): Promise
   if (pending.kind === "channel_sched_time") {
     const sched = parseSchedule(text);
     if (!sched) {
+      const kb = new InlineKeyboard().text("❌ إلغاء والرجوع", "gcancelinput");
       await ctx.reply("⚠️ مش فاهم الوقت. أمثلة: <code>10m</code> أو <code>2h</code> أو <code>09:30</code> أو <code>daily@09:00</code>", {
         parse_mode: "HTML",
+        reply_markup: kb,
       });
       return true;
     }
-    pendingInputs.set(uid, {
-      kind: "channel_sched_body",
-      chatId: pending.chatId,
-      due: sched.due,
-      repeatSpec: sched.repeatSpec,
-    });
-    await ctx.reply("✍️ تمام! ابعت دلوقتي نص المنشور أو الصورة اللي عايز جدولتها:");
+    await enterPendingInput(
+      bot,
+      uid,
+      {
+        kind: "channel_sched_body",
+        chatId: pending.chatId,
+        due: sched.due,
+        repeatSpec: sched.repeatSpec,
+        backCb: pending.backCb,
+      },
+      "✍️ تمام! ابعت دلوقتي نص المنشور أو الصورة اللي عايز جدولتها:"
+    );
     return true;
   }
 
   if (pending.kind === "channel_sched_body") {
-    pendingInputs.delete(uid);
+    await clearPendingInput(bot, uid);
     const mediaType = msg.photo?.length ? "photo" : msg.document ? "document" : null;
     const mediaFileId = msg.photo?.length
       ? msg.photo[msg.photo.length - 1].file_id
@@ -313,7 +361,7 @@ export async function tryHandleChannelPostInput(bot: Bot, ctx: Context): Promise
   }
 
   // channel_post (immediate)
-  pendingInputs.delete(uid);
+  await clearPendingInput(bot, uid);
   try {
     if (msg.photo?.length) {
       await bot.api.sendPhoto(pending.chatId, msg.photo[msg.photo.length - 1].file_id, {
@@ -339,8 +387,36 @@ export function registerGroupMenu(bot: Bot) {
   const priv = bot.chatType("private");
 
   priv.command("manage", async (ctx) => {
+    await clearPendingInput(bot, ctx.from.id);
     const view = await buildManagedListView(bot, ctx.from.id);
     await ctx.reply(view.text, { parse_mode: "HTML", reply_markup: view.reply_markup });
+  });
+
+  priv.callbackQuery("gcancelinput", async (ctx) => {
+    const uid = ctx.from.id;
+    const prev = pendingInputs.get(uid);
+    await clearPendingInput(bot, uid);
+    await ctx.answerCallbackQuery("❎ تم الإلغاء");
+    if (prev?.backCb) {
+      const chat = state.getManagedChat(prev.chatId);
+      if (chat) {
+        const view =
+          prev.backCb.startsWith("grules:")
+            ? buildRulesPanel(chat)
+            : prev.backCb.startsWith("gwelcome:")
+            ? buildWelcomePanel(chat)
+            : prev.backCb.startsWith("gfilters:")
+            ? buildFiltersPanel(chat)
+            : prev.backCb.startsWith("gblack:")
+            ? buildBlacklistPanel(chat)
+            : prev.backCb.startsWith("cpanel:")
+            ? buildChannelPanel(chat)
+            : buildGroupPanel(chat);
+        await ctx.editMessageText(view.text, { parse_mode: "HTML", reply_markup: view.reply_markup }).catch(() => {});
+        return;
+      }
+    }
+    await ctx.editMessageText("❎ تم إلغاء العملية والعودة للمعلم رشدان.").catch(() => {});
   });
 
   priv.command("chsched", async (ctx) => {
@@ -433,9 +509,13 @@ export function registerGroupMenu(bot: Bot) {
   priv.callbackQuery(/^gsetrules:(-?\d+)$/, async (ctx) => {
     const chatId = ctx.match[1];
     if (!(await isChatAdmin(bot, chatId, ctx.from.id))) return void (await ctx.answerCallbackQuery("⚠️ للمشرفين فقط"));
-    pendingInputs.set(ctx.from.id, { kind: "rules", chatId });
     await ctx.answerCallbackQuery();
-    await ctx.reply("✍️ ابعت نص القوانين الجديد دلوقتي (أو اكتب إلغاء):");
+    await enterPendingInput(
+      bot,
+      ctx.from.id,
+      { kind: "rules", chatId, backCb: `grules:${chatId}` },
+      "✍️ <b>وضع تعديل القوانين:</b> ابعت نص القوانين الجديد دلوقتي:"
+    );
   });
 
   priv.callbackQuery(/^gclrrules:(-?\d+)$/, async (ctx) => {
@@ -462,9 +542,13 @@ export function registerGroupMenu(bot: Bot) {
   priv.callbackQuery(/^gsetwel:(-?\d+)$/, async (ctx) => {
     const chatId = ctx.match[1];
     if (!(await isChatAdmin(bot, chatId, ctx.from.id))) return void (await ctx.answerCallbackQuery("⚠️ للمشرفين فقط"));
-    pendingInputs.set(ctx.from.id, { kind: "welcome", chatId });
     await ctx.answerCallbackQuery();
-    await ctx.reply("✍️ ابعت رسالة الترحيب الجديدة (تقدر تستخدم {name} و {mention} و {group}):");
+    await enterPendingInput(
+      bot,
+      ctx.from.id,
+      { kind: "welcome", chatId, backCb: `gwelcome:${chatId}` },
+      "✍️ <b>وضع تعديل الترحيب:</b> ابعت رسالة الترحيب الجديدة (تقدر تستخدم {name} و {mention} و {group}):"
+    );
   });
 
   priv.callbackQuery(/^gclrwel:(-?\d+)$/, async (ctx) => {
@@ -491,9 +575,13 @@ export function registerGroupMenu(bot: Bot) {
   priv.callbackQuery(/^gaddflt:(-?\d+)$/, async (ctx) => {
     const chatId = ctx.match[1];
     if (!(await isChatAdmin(bot, chatId, ctx.from.id))) return void (await ctx.answerCallbackQuery("⚠️ للمشرفين فقط"));
-    pendingInputs.set(ctx.from.id, { kind: "filter", chatId });
     await ctx.answerCallbackQuery();
-    await ctx.reply("✍️ ابعت الفلتر بالصيغة:\n<code>الكلمة | الرد التلقائي</code>", { parse_mode: "HTML" });
+    await enterPendingInput(
+      bot,
+      ctx.from.id,
+      { kind: "filter", chatId, backCb: `gfilters:${chatId}` },
+      "✍️ <b>وضع إضافة فلتر:</b> ابعت الفلتر بالصيغة:\n<code>الكلمة | الرد التلقائي</code>"
+    );
   });
 
   priv.callbackQuery(/^gdelflt:(-?\d+):(.+)$/, async (ctx) => {
@@ -521,9 +609,13 @@ export function registerGroupMenu(bot: Bot) {
   priv.callbackQuery(/^gaddblk:(-?\d+)$/, async (ctx) => {
     const chatId = ctx.match[1];
     if (!(await isChatAdmin(bot, chatId, ctx.from.id))) return void (await ctx.answerCallbackQuery("⚠️ للمشرفين فقط"));
-    pendingInputs.set(ctx.from.id, { kind: "blacklist", chatId });
     await ctx.answerCallbackQuery();
-    await ctx.reply("✍️ ابعت الكلمة الممنوعة دلوقتي:");
+    await enterPendingInput(
+      bot,
+      ctx.from.id,
+      { kind: "blacklist", chatId, backCb: `gblack:${chatId}` },
+      "✍️ <b>وضع إضافة كلمة محظورة:</b> ابعت الكلمة الممنوعة دلوقتي:"
+    );
   });
 
   priv.callbackQuery(/^gdelblk:(-?\d+):(\d+)$/, async (ctx) => {
@@ -552,9 +644,13 @@ export function registerGroupMenu(bot: Bot) {
   priv.callbackQuery(/^chpost:(-?\d+)$/, async (ctx) => {
     const chatId = ctx.match[1];
     if (!(await isChatAdmin(bot, chatId, ctx.from.id))) return void (await ctx.answerCallbackQuery("⚠️ للمشرفين فقط"));
-    pendingInputs.set(ctx.from.id, { kind: "channel_post", chatId });
     await ctx.answerCallbackQuery();
-    await ctx.reply("✍️ ابعت نص المنشور أو الصورة أو الملف دلوقتي وهنشره في القناة فوراً.");
+    await enterPendingInput(
+      bot,
+      ctx.from.id,
+      { kind: "channel_post", chatId, backCb: `cpanel:${chatId}` },
+      "✍️ <b>وضع نشر منشور في القناة:</b> ابعت نص المنشور أو الصورة أو الملف دلوقتي:"
+    );
   });
 
   priv.callbackQuery(/^chnewsched:(-?\d+)$/, async (ctx) => {
@@ -572,23 +668,30 @@ export function registerGroupMenu(bot: Bot) {
     const spec = ctx.match[2];
     if (!(await isChatAdmin(bot, chatId, ctx.from.id))) return void (await ctx.answerCallbackQuery("⚠️ للمشرفين فقط"));
     if (spec === "custom") {
-      pendingInputs.set(ctx.from.id, { kind: "channel_sched_time", chatId });
       await ctx.answerCallbackQuery();
-      await ctx.reply("⏱️ اكتب التوقيت المطلوب (مثال: <code>30m</code> أو <code>21:00</code> أو <code>daily@09:00</code>):", {
-        parse_mode: "HTML",
-      });
+      await enterPendingInput(
+        bot,
+        ctx.from.id,
+        { kind: "channel_sched_time", chatId, backCb: `cpanel:${chatId}` },
+        "⏱️ <b>جدولة منشور:</b> اكتب التوقيت المطلوب (مثال: <code>30m</code> أو <code>21:00</code> أو <code>daily@09:00</code>):"
+      );
       return;
     }
     const sched = parseSchedule(spec);
     if (!sched) return void (await ctx.answerCallbackQuery("⚠️ وقت غير صالح"));
-    pendingInputs.set(ctx.from.id, {
-      kind: "channel_sched_body",
-      chatId,
-      due: sched.due,
-      repeatSpec: sched.repeatSpec,
-    });
     await ctx.answerCallbackQuery();
-    await ctx.reply("✍️ تمام! ابعت دلوقتي نص المنشور أو الصورة اللي عايز جدولتها:");
+    await enterPendingInput(
+      bot,
+      ctx.from.id,
+      {
+        kind: "channel_sched_body",
+        chatId,
+        due: sched.due,
+        repeatSpec: sched.repeatSpec,
+        backCb: `cpanel:${chatId}`,
+      },
+      "✍️ <b>جدولة منشور:</b> ابعت دلوقتي نص المنشور أو الصورة اللي عايز جدولتها:"
+    );
   });
 
   priv.callbackQuery(/^chsched:(-?\d+)$/, async (ctx) => {

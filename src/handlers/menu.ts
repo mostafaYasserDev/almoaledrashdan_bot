@@ -3,6 +3,7 @@ import { CFG } from "../config";
 import { esc, truncate } from "../format";
 import * as state from "../state";
 import { isContactEnabled, setContactEnabled } from "./contact";
+import { clearPendingInput } from "./groupMenu";
 
 function mainMenuView() {
   const kb = new InlineKeyboard()
@@ -123,11 +124,13 @@ function contactMenuView(onlyUnread = false, page = 0) {
 
 export function registerMenu(bot: Bot, onRestart?: () => void) {
   bot.command("menu", async (ctx) => {
+    if (ctx.from?.id) await clearPendingInput(bot, ctx.from.id);
     const v = mainMenuView();
     await ctx.reply(v.text, { parse_mode: "HTML", reply_markup: v.reply_markup });
   });
 
   bot.callbackQuery(/^menu:(main|ai|sys|prod|contact)(?::(all|unread):(\d+))?$/, async (ctx) => {
+    await clearPendingInput(bot, ctx.from.id);
     const tab = ctx.match[1];
     const onlyUnread = ctx.match[2] === "unread";
     const page = Number(ctx.match[3] ?? 0);

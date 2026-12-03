@@ -10,7 +10,7 @@ import * as state from "../state";
 import { getGitDiffSummary, getSystemReport } from "../system";
 import { buildFilesView } from "./files";
 import { exitLiveChat } from "./contact";
-import { buildGroupPanel } from "./groupMenu";
+import { buildGroupPanel, clearPendingInput } from "./groupMenu";
 import { isChatAdmin } from "./groups";
 
 const HELP = `<b>🤖 المعلم رشدان — تحت أمرك يا ريس</b>
@@ -220,6 +220,7 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
   bot.command("id", (ctx) => ctx.reply(`رقم الشات: <code>${ctx.chat.id}</code>`, { parse_mode: "HTML" }));
 
   bot.command("new", async (ctx) => {
+    if (ctx.from?.id) await clearPendingInput(bot, ctx.from.id);
     await exitLiveChat(bot, ctx.chat.id);
     await withChatLock(ctx.chat.id, async () => {
       const row = state.getChat(ctx.chat.id);
@@ -382,6 +383,7 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
   });
 
   bot.command("abort", async (ctx) => {
+    if (ctx.from?.id) await clearPendingInput(bot, ctx.from.id);
     const row = state.getChat(ctx.chat.id);
     if (!row?.session_id) return void (await ctx.reply("مفيش جلسة شغالة."));
     try {
