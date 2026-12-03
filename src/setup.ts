@@ -240,11 +240,16 @@ const server = Bun.serve({
     if (req.method === "POST" && url.pathname === "/api/save") {
       const body = await req.json().catch(() => ({}));
       const token = sanitizeEnvVal(String(body.token ?? ""));
+      const botName = sanitizeEnvVal(String(body.botName ?? ""));
+      const ownerName = sanitizeEnvVal(String(body.ownerName ?? "")) || "صاحب البوت";
+      const persona =
+        sanitizeEnvVal(String(body.persona ?? "")) ||
+        "ودود وعملي يمزج بين الفصحى البسيطة واللهجة اللطيفة";
       const allowedUsers = sanitizeEnvVal(String(body.allowedUsers ?? ""));
       const groqKey = sanitizeEnvVal(String(body.groqKey ?? ""));
       const workdir = sanitizeEnvVal(String(body.workdir ?? "")) || HOME;
       const defaultModel = sanitizeEnvVal(String(body.defaultModel ?? "")) || "opencode/deepseek-v4.1-flash-free";
-      const defaultAgent = sanitizeEnvVal(String(body.defaultAgent ?? "")) || "rashdan";
+      const defaultAgent = sanitizeEnvVal(String(body.defaultAgent ?? "")) || "assistant";
 
       if (!token) return Response.json({ ok: false, error: "توكن البوت مطلوب" }, { status: 400 });
       if (!allowedUsers || !/^\d+(\s*,\s*\d+)*$/.test(allowedUsers)) {
@@ -254,16 +259,31 @@ const server = Bun.serve({
       const envLines = [
         `TELEGRAM_BOT_TOKEN=${token}`,
         `ALLOWED_USERS=${allowedUsers}`,
+        `OWNER_NAME=${ownerName}`,
+        `BOT_PERSONA=${persona}`,
         `WORKDIR=${workdir}`,
         `DEFAULT_MODEL=${defaultModel}`,
         `DEFAULT_AGENT=${defaultAgent}`,
       ];
+      if (botName) envLines.push(`BOT_NAME=${botName}`);
       if (groqKey) envLines.push(`GROQ_API_KEY=${groqKey}`);
 
       writeFileSync(ENV_PATH, envLines.join("\n") + "\n", "utf8");
       if (process.platform !== "win32") {
         chmodSync(ENV_PATH, 0o600);
       }
+
+      // Generate customizable OpenCode agent file for this user's bot
+      try {
+        const agentsDir = join(HOME, ".config/opencode/agents");
+        mkdirSync(agentsDir, { recursive: true });
+        const agentFile = join(agentsDir, `${defaultAgent}.md`);
+        if (!existsSync(agentFile)) {
+          const displayBot = botName || "المساعد";
+          const agentPrompt = `---\ndescription: ${displayBot} — مساعد شخصي ذكي عبر تليجرام\nmode: primary\npermissions:\n  - action: shell\n    resource: "rm *"\n    effect: ask\n  - action: shell\n    resource: "sudo *"\n    effect: ask\n  - action: read\n    resource: "*.env"\n    effect: ask\n---\n\nأنت «${displayBot}»، مساعد شخصي ذكي تعمل على جهاز ${ownerName}.\nأسلوبك: ${persona}.\nتحدث دائماً بالعربية، وكن مختصراً وعملياً، ونفّذ المطلوب فعلياً على الجهاز.\n`;
+          writeFileSync(agentFile, agentPrompt, "utf8");
+        }
+      } catch {}
 
       const svc = await setupAutoStartAndRun();
       if (!svc.ok) {

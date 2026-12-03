@@ -1,6 +1,6 @@
 import { Bot } from "grammy";
 import { mkdirSync } from "node:fs";
-import { CFG, TMP_DIR } from "./config";
+import { CFG, setDetectedBotName, TMP_DIR } from "./config";
 import { registerCommands } from "./handlers/commands";
 import { handleGuestUpdate, registerContact } from "./handlers/contact";
 import { eventLoop } from "./handlers/events";
@@ -166,6 +166,13 @@ async function syncCommands() {
 }
 
 async function main() {
+  try {
+    await bot.init();
+    if (bot.botInfo?.first_name) setDetectedBotName(bot.botInfo.first_name);
+  } catch (e: any) {
+    console.error("bot.init:", e?.message ?? e);
+  }
+
   try {
     const s = await oc.svc();
     console.log("OpenCode service:", s.url);

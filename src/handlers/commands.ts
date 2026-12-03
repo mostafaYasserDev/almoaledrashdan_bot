@@ -1,6 +1,6 @@
 import { InlineKeyboard, InputFile, type Bot, type Context } from "grammy";
 import { statSync } from "node:fs";
-import { CFG } from "../config";
+import { CFG, getBotName } from "../config";
 import { esc, truncate } from "../format";
 import { clearParked, parkedUntil, shortModel, unpark } from "../models";
 import * as oc from "../oc";
@@ -13,9 +13,10 @@ import { exitLiveChat } from "./contact";
 import { buildGroupPanel, clearPendingInput } from "./groupMenu";
 import { isChatAdmin } from "./groups";
 
-const HELP = `<b>🤖 المعلم رشدان — تحت أمرك يا ريس</b>
+function buildHelpText(): string {
+  return `<b>🤖 ${esc(getBotName())} — تحت أمرك</b>
 
-ابعت أي طلب بالعربي أو فويس أو صور، وأنا أشمّر الأكمام وأنّفذ على اللاب.
+ابعت أي طلب بالعربي أو فويس أو صور، وأنا أبدأ التنفيذ على جهازك فوراً.
 
 <b>الأوامر الأساسية:</b>
 /menu — لوحة التحكم الشاملة (كل المزايا في أزرار)
@@ -26,6 +27,7 @@ const HELP = `<b>🤖 المعلم رشدان — تحت أمرك يا ريس</b
 /help — المساعدة
 
 <i>💡 كل الأدوات التانية (الموديلات، التذكيرات، الذاكرة، الاختصارات، صحة اللاب، ورسائل الزوار) موجودة جوا /menu بدون زحمة.</i>`;
+}
 
 async function stopActiveTurn(sessionId: string, reason: string) {
   const t = activeTurns.get(sessionId);
@@ -214,9 +216,9 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
       }
       return void (await ctx.reply("⚠️ لازم تكون مشرف في الجروب ده أو تضيفني كمشرف فيه الأول."));
     }
-    await ctx.reply(HELP, { parse_mode: "HTML" });
+    await ctx.reply(buildHelpText(), { parse_mode: "HTML" });
   });
-  bot.command("help", (ctx) => ctx.reply(HELP, { parse_mode: "HTML" }));
+  bot.command("help", (ctx) => ctx.reply(buildHelpText(), { parse_mode: "HTML" }));
   bot.command("id", (ctx) => ctx.reply(`رقم الشات: <code>${ctx.chat.id}</code>`, { parse_mode: "HTML" }));
 
   bot.command("new", async (ctx) => {
@@ -317,9 +319,9 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
     try {
       const msgs = await oc.getSessionMessages(row.session_id);
       if (!msgs.length) return void (await ctx.reply("الجلسة لسه فاضية."));
-      const lines = [`# تصدير جلسة المعلم رشدان (${row.session_id})\n`];
+      const lines = [`# تصدير جلسة ${getBotName()} (${row.session_id})\n`];
       for (const m of msgs) {
-        const role = m?.info?.role === "user" ? "👤 المستخدم" : "🤖 المعلم رشدان";
+        const role = m?.info?.role === "user" ? "👤 المستخدم" : `🤖 ${getBotName()}`;
         const parts = Array.isArray(m?.parts)
           ? m.parts.filter((p: any) => p?.type === "text" && p?.text).map((p: any) => p.text).join("\n")
           : "";
@@ -604,9 +606,9 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
         if (!row?.session_id) return void (await ctx.reply("مفيش جلسة حالية لتصديرها."));
         const msgs = await oc.getSessionMessages(row.session_id).catch(() => []);
         if (!msgs.length) return void (await ctx.reply("الجلسة لسه فاضية."));
-        const lines = [`# تصدير جلسة المعلم رشدان (${row.session_id})\n`];
+        const lines = [`# تصدير جلسة ${getBotName()} (${row.session_id})\n`];
         for (const m of msgs) {
-          const role = m?.info?.role === "user" ? "👤 المستخدم" : "🤖 المعلم رشدان";
+          const role = m?.info?.role === "user" ? "👤 المستخدم" : `🤖 ${getBotName()}`;
           const parts = Array.isArray(m?.parts)
             ? m.parts.filter((p: any) => p?.type === "text" && p?.text).map((p: any) => p.text).join("\n")
             : "";
@@ -648,7 +650,7 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
     const dur = ctx.match[1];
     const due = parseWhen(dur);
     const msgText = ctx.callbackQuery.message?.text ?? "تذكير";
-    const clean = msgText.replace(/^⏰\s*تذكير من المعلم رشدان\s*\n?/, "").trim() || "تذكير";
+    const clean = msgText.replace(/^⏰\s*تذكير من [^\n]+\n?/, "").trim() || "تذكير";
     if (due) {
       state.addReminder(ctx.chat!.id, due, clean, null, "reminder");
       await ctx.answerCallbackQuery(`⏰ تم التأجيل ${dur === "10m" ? "10 دقائق" : "ساعة"}`);

@@ -1,4 +1,5 @@
 import { InlineKeyboard, type Bot } from "grammy";
+import { getBotName } from "./config";
 import { esc } from "./format";
 import { runPrompt } from "./runtime";
 import * as state from "./state";
@@ -72,7 +73,7 @@ export function startReminderScheduler(bot: Bot): () => void {
           const kb = new InlineKeyboard()
             .text("⏰ أجّل 10 د", "snooze:10m")
             .text("⏰ أجّل ساعة", "snooze:1h");
-          await bot.api.sendMessage(r.chat_id, `⏰ <b>تذكير من المعلم رشدان</b>\n${esc(r.text)}`, {
+          await bot.api.sendMessage(r.chat_id, `⏰ <b>تذكير من ${esc(getBotName())}</b>\n${esc(r.text)}`, {
             parse_mode: "HTML",
             reply_markup: kb,
           });

@@ -1,5 +1,5 @@
 import { InlineKeyboard, type Bot, type Context } from "grammy";
-import { CFG } from "../config";
+import { CFG, getBotName } from "../config";
 import { esc, truncate } from "../format";
 import { parseSchedule } from "../reminders";
 import * as state from "../state";
@@ -88,7 +88,7 @@ export function buildGroupPanel(chat: state.ManagedChatRow) {
     .text(`${onOff(s.antiflood)} منع الإغراق`, `gtog:${chat.chat_id}:antiflood`)
     .row()
     .text(`${onOff(s.cleanService)} حذف رسائل الدخول`, `gtog:${chat.chat_id}:cleanService`)
-    .text(`${onOff(s.aiChat)} ذكاء رشدان`, `gtog:${chat.chat_id}:aiChat`)
+    .text(`${onOff(s.aiChat)} ذكاء البوت`, `gtog:${chat.chat_id}:aiChat`)
     .row()
     .text("🔒 الأقفال", `glocks:${chat.chat_id}`)
     .text(`⚠️ التحذيرات: ${s.maxWarns}`, `gwarns:${chat.chat_id}`)
@@ -238,13 +238,13 @@ export async function tryHandleChannelPostInput(bot: Bot, ctx: Context): Promise
   if (!pending) return false;
 
   if (Date.now() - pending.createdAt > PENDING_TTL_MS) {
-    await clearPendingInput(bot, uid, "⏰ انتهت مهلة الإدخال تلقائياً، وتم توجيه رسالتك للمعلم رشدان.");
+    await clearPendingInput(bot, uid, `⏰ انتهت مهلة الإدخال تلقائياً، وتم توجيه رسالتك إلى ${esc(getBotName())}.`);
     return false;
   }
 
   const text = msg.text?.trim() ?? msg.caption?.trim() ?? "";
   if (text === "إلغاء" || text === "/cancel" || text === CANCEL_BTN_TEXT) {
-    await clearPendingInput(bot, uid, "❎ تم إلغاء العملية والعودة للمعلم رشدان.");
+    await clearPendingInput(bot, uid, `❎ تم إلغاء العملية والعودة إلى ${esc(getBotName())}.`);
     return true;
   }
 
@@ -416,7 +416,7 @@ export function registerGroupMenu(bot: Bot) {
         return;
       }
     }
-    await ctx.editMessageText("❎ تم إلغاء العملية والعودة للمعلم رشدان.").catch(() => {});
+    await ctx.editMessageText(`❎ تم إلغاء العملية والعودة إلى ${esc(getBotName())}.`).catch(() => {});
   });
 
   priv.command("chsched", async (ctx) => {

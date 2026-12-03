@@ -1,5 +1,5 @@
 import { InlineKeyboard, type Bot, type Context } from "grammy";
-import { CFG } from "../config";
+import { CFG, getBotName } from "../config";
 import { esc, truncate } from "../format";
 import { parseWhen } from "../reminders";
 import * as state from "../state";
@@ -119,7 +119,7 @@ async function askGroupAI(groupTitle: string, prompt: string, contextLines: stri
           messages: [
             {
               role: "system",
-              content: `أنت «المعلم رشدان»، مساعد ذكي ومرح داخل جروب تليجرام "${groupTitle}". تتحدث بمزيج لطيف من الفصحى والعامية المصرية، وتفهم النكات وتتفاعل معها بذكاء دون ابتذال. لا تذكر أي معلومات عن جهاز صاحب البوت أو ملفاته. أجب باختصار ووضوح.`,
+              content: `أنت «${getBotName()}»، مساعد ذكي داخل جروب تليجرام "${groupTitle}". أسلوبك: ${CFG.persona}. لا تذكر أي معلومات عن جهاز صاحب البوت أو ملفاته. أجب باختصار ووضوح.`,
             },
             ...(contextLines.length
               ? [{ role: "user" as const, content: `سياق من الجروب:\n${contextLines.join("\n")}` }]
@@ -163,7 +163,7 @@ export function registerGroups(bot: Bot) {
         await ctx.api
           .sendMessage(
             chat.id,
-            `أهلاً بأهل <b>${esc(title)}</b>! 👋\nأنا <b>المعلم رشدان</b>، جاهز لإدارة الجروب وحمايته.\nارفعوني <b>مشرف</b> عشان أقدر أطبق الأقفال ومنع السبام، وللمشرفين: اكتبوا /manage في الخاص معايا لضبط الإعدادات بسهولة.`,
+            `أهلاً بأهل <b>${esc(title)}</b>! 👋\nأنا <b>${esc(getBotName())}</b>، جاهز لإدارة الجروب وحمايته.\nارفعوني <b>مشرف</b> عشان أقدر أطبق الأقفال ومنع السبام، وللمشرفين: اكتبوا /manage في الخاص معايا لضبط الإعدادات بسهولة.`,
             { parse_mode: "HTML" }
           )
           .catch(() => {});
@@ -587,10 +587,11 @@ export function registerGroups(bot: Bot) {
     // Isolated AI reply when mentioned or replied to
     if (settings.aiChat && !text.startsWith("/")) {
       const botUsername = ctx.me?.username?.toLowerCase();
+      const botName = getBotName();
       const isReplyToBot = msg.reply_to_message?.from?.id === ctx.me?.id;
       const mentioned =
         isReplyToBot ||
-        /رشدان/.test(text) ||
+        (botName ? text.includes(botName) : false) ||
         (botUsername ? lower.includes(`@${botUsername}`) : false);
       if (mentioned) {
         const cleanPrompt = botUsername ? text.replace(new RegExp(`@${botUsername}`, "gi"), "").trim() : text;

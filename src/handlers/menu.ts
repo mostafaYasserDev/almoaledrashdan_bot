@@ -1,5 +1,5 @@
 import { InlineKeyboard, type Bot } from "grammy";
-import { CFG } from "../config";
+import { CFG, getBotName } from "../config";
 import { esc, truncate } from "../format";
 import * as state from "../state";
 import { isContactEnabled, setContactEnabled } from "./contact";
@@ -16,7 +16,7 @@ function mainMenuView() {
     .text("🛡️ الجروبات والقنوات", "menu:groups")
     .text("✖️ إغلاق", "menu:close");
   return {
-    text: "<b>🎛️ لوحة تحكم المعلم رشدان</b>\nاختار القسم اللي عايزه بدون حفظ أوامر:",
+    text: `<b>🎛️ لوحة تحكم ${esc(getBotName())}</b>\nاختار القسم اللي عايزه بدون حفظ أوامر:`,
     reply_markup: kb,
   };
 }

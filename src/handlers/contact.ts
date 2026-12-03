@@ -1,5 +1,5 @@
 import { InlineKeyboard, Keyboard, type Bot, type Context } from "grammy";
-import { CFG } from "../config";
+import { CFG, getBotName, getOwnerName } from "../config";
 import { esc, truncate } from "../format";
 import * as state from "../state";
 import { transcribeTelegramVoice } from "./media";
@@ -44,7 +44,7 @@ export async function exitLiveChat(bot: Bot, ownerId: number, notifyText?: strin
   await bot.api
     .sendMessage(
       ownerId,
-      notifyText ?? `🔚 تم إنهاء المحادثة المباشرة مع <b>${esc(active.guestName)}</b>، ورجعنا لشات المعلم رشدان.`,
+      notifyText ?? `🔚 تم إنهاء المحادثة المباشرة مع <b>${esc(active.guestName)}</b>، ورجعنا لشات ${esc(getBotName())}.`,
       { parse_mode: "HTML", reply_markup: { remove_keyboard: true } }
     )
     .catch(() => {});
@@ -114,7 +114,7 @@ async function upsertReplyBanner(
   const prev = activeBanners.get(ownerId);
   const kb =
     mode === "chat"
-      ? new InlineKeyboard().text("🔚 إنهاء المحادثة والعودة لرشدان", "cexit")
+      ? new InlineKeyboard().text(`🔚 إنهاء المحادثة والعودة إلى ${getBotName()}`, "cexit")
       : undefined;
 
   if (prev && prev.guestChatId === guestChatId && prev.mode === mode) {
@@ -123,7 +123,7 @@ async function upsertReplyBanner(
     const witty =
       repeat === 2
         ? `خلاص يباشا كفاية ضغط 😄 تقدر تبعت رسايلك دلوقتي لـ <b>${esc(guestName)}</b> وهتوصل علطول!`
-        : `ياعم رشدان صاحي ومصحصح 👀 ابعت كلامك أو فويس لـ <b>${esc(guestName)}</b> وهوصّله فوراً!`;
+        : `${esc(getBotName())} صاحي ومصحصح 👀 ابعت كلامك أو فويس لـ <b>${esc(guestName)}</b> وهوصّله فوراً!`;
     await bot.api
       .editMessageText(ownerId, prev.msgId, witty, { parse_mode: "HTML", reply_markup: kb })
       .catch(() => {});
@@ -230,7 +230,7 @@ async function deliverTicketToOwner(
     await bot.api
       .sendMessage(
         uid,
-        `أهلاً بك يا ${esc(firstName)} 👋\nأنا المعلم رشدان مساعد مصطفى الشخصي.\n\nأي رسالة تبعتها هنا هتوصل لمصطفى مباشرةً بشكل افتراضي، وطالما مفيش تنبيه مني يبقى رسالتك وصلت بالفعل وهيرد عليك في أقرب وقت. ولو حصلت أي مشكلة في التوصيل هبلّغك فوراً.`
+        `أهلاً بك يا ${esc(firstName)} 👋\nأنا ${esc(getBotName())} مساعد ${esc(getOwnerName())} الشخصي.\n\nأي رسالة تبعتها هنا هتوصل إلى ${esc(getOwnerName())} مباشرةً بشكل افتراضي، وطالما مفيش تنبيه مني يبقى رسالتك وصلت بالفعل وهيرد عليك في أقرب وقت. ولو حصلت أي مشكلة في التوصيل هبلّغك فوراً.`
       )
       .catch(() => {});
   }
@@ -274,12 +274,13 @@ async function callGroqChat(
 }
 
 async function chatWithGuestAsRashdan(guestName: string, historyText: string, userMsg: string): Promise<string> {
+  const botName = getBotName();
+  const ownerName = getOwnerName();
   const out = await callGroqChat(
     [
       {
         role: "system",
-        content:
-          "أنت المعلم رشدان، مساعد مصطفى الشخصي اللطيف والمهذب. تتحدث مع زائر يريد التواصل مع مصطفى. أسلوبك مرن وبسيط يجمع بين الفصحى والعامية المصرية الراقية، بدون مبالغة أو تكلف. ساعد الزائر في توضيح استفساره أو صياغة رسالته لمصطفى. لا تذكر أي معلومات تقنية عن جهاز مصطفى أو ملفاته، وذكّره بلطف إذا أراد إرسال رسالته لمصطفى أن يضغط زر الإرسال.",
+        content: `أنت ${botName}، المساعد الشخصي اللطيف لـ ${ownerName}. أسلوبك: ${CFG.persona}. تتحدث مع زائر يريد التواصل مع ${ownerName}. ساعد الزائر في توضيح استفساره أو صياغة رسالته. لا تذكر أي معلومات تقنية عن جهاز ${ownerName} أو ملفاته، وذكّره بلطف إذا أراد إرسال رسالته أن يضغط زر الإرسال.`,
       },
       {
         role: "user",
@@ -288,7 +289,7 @@ async function chatWithGuestAsRashdan(guestName: string, historyText: string, us
     ],
     { maxTokens: 300, temperature: 0.6 }
   );
-  return out || "أهلاً بك! تقدر تكتب رسالتك لمصطفى وأنا هوصّلها له حالاً.";
+  return out || `أهلاً بك! تقدر تكتب رسالتك إلى ${ownerName} وأنا هوصّلها حالاً.`;
 }
 
 export async function handleGuestReaction(bot: Bot, ctx: Context) {
@@ -330,15 +331,15 @@ export async function handleGuestUpdate(bot: Bot, ctx: Context) {
     if (!uid || state.isGuestBlocked(uid)) return;
     if (data === "gmode:relay") {
       state.setGuestMode(uid, "relay");
-      await ctx.answerCallbackQuery("✉️ تم التحويل للإرسال لمصطفى");
-      await ctx.reply("تمام، اكتب رسالتك أو ابعت فويس دلوقتي وهوصّلها لمصطفى مباشرة 👍");
+      await ctx.answerCallbackQuery(`✉️ تم التحويل للإرسال إلى ${getOwnerName()}`);
+      await ctx.reply(`تمام، اكتب رسالتك أو ابعت فويس دلوقتي وهوصّلها إلى ${esc(getOwnerName())} مباشرة 👍`);
       return;
     }
     if (data === "gmode:chat") {
       state.setGuestMode(uid, "chat");
-      await ctx.answerCallbackQuery("🤖 دردشة مع رشدان");
-      const kb = new InlineKeyboard().text("✉️ التحويل لإرسال رسالة لمصطفى", "gmode:relay");
-      await ctx.reply("أهلاً بك! قولي حابب تتكلم في إيه قبل ما نبعت لمصطفى؟ 😊", { reply_markup: kb });
+      await ctx.answerCallbackQuery(`🤖 دردشة مع ${getBotName()}`);
+      const kb = new InlineKeyboard().text(`✉️ التحويل لإرسال رسالة إلى ${getOwnerName()}`, "gmode:relay");
+      await ctx.reply(`أهلاً بك! قولي حابب تتكلم في إيه قبل ما نبعت إلى ${esc(getOwnerName())}؟ 😊`, { reply_markup: kb });
       return;
     }
     return;
@@ -354,7 +355,7 @@ export async function handleGuestUpdate(bot: Bot, ctx: Context) {
   // Block owner-only slash commands politely & warmly
   if (isGuestBlockedCommand(text)) {
     await ctx.reply(
-      "أهلاً بك! الأمر ده خاص بإدارة البوت من طرف مصطفى فقط 😊\nلو حابب توصّل له رسالة، اكتبها هنا علطول وأنا هوصّلها له."
+      `أهلاً بك! الأمر ده خاص بإدارة البوت من طرف ${esc(getOwnerName())} فقط 😊\nلو حابب توصّل له رسالة، اكتبها هنا علطول وأنا هوصّلها له.`
     );
     return;
   }
@@ -363,7 +364,7 @@ export async function handleGuestUpdate(bot: Bot, ctx: Context) {
     state.markGuestGreeted(uid);
     state.setGuestMode(uid, "relay");
     await ctx.reply(
-      "🐞 أهلاً بك! هنا قناة الملاحظات والبلاغات لمشروع <b>المعلم رشدان</b>.\n\nاكتب المشكلة أو الاقتراح اللي واجهتك (وتقدر تبعت لقطة شاشة)، وأنا هوصّلها لمصطفى فوراً.",
+      `🐞 أهلاً بك! هنا قناة الملاحظات والبلاغات.\n\nاكتب المشكلة أو الاقتراح اللي واجهتك (وتقدر تبعت لقطة شاشة)، وأنا هوصّلها إلى ${esc(getOwnerName())} فوراً.`,
       { parse_mode: "HTML" }
     );
     return;
@@ -372,11 +373,11 @@ export async function handleGuestUpdate(bot: Bot, ctx: Context) {
   if (text === "/start" || text === "/help") {
     state.markGuestGreeted(uid);
     const kb = new InlineKeyboard()
-      .text("✉️ إرسال رسالة لمصطفى", "gmode:relay")
+      .text(`✉️ إرسال رسالة إلى ${getOwnerName()}`, "gmode:relay")
       .row()
-      .text("🤖 دردش مع المعلم رشدان أولاً", "gmode:chat");
+      .text(`🤖 دردش مع ${getBotName()} أولاً`, "gmode:chat");
     await ctx.reply(
-      "أهلاً وسهلاً بك! 👋\nأنا <b>المعلم رشدان</b>، مساعد مصطفى الشخصي.\n\nأي رسالة تبعتها هنا هتوصل لمصطفى مباشرةً بشكل افتراضي، وطالما مفيش تنبيه مني يبقى رسالتك وصلت بالفعل ومصطفى هيرد عليك في أقرب وقت. ولو حصلت أي مشكلة في التوصيل هبلّغك فوراً.\n\nولو حابب تدردش معايا الأول قبل ما تبعتله، اختار من تحت 👇",
+      `أهلاً وسهلاً بك! 👋\nأنا <b>${esc(getBotName())}</b>، مساعد ${esc(getOwnerName())} الشخصي.\n\nأي رسالة تبعتها هنا هتوصل إلى ${esc(getOwnerName())} مباشرةً بشكل افتراضي، وطالما مفيش تنبيه مني يبقى رسالتك وصلت بالفعل وهيرد عليك في أقرب وقت. ولو حصلت أي مشكلة في التوصيل هبلّغك فوراً.\n\nولو حابب تدردش معايا الأول قبل ما تبعتله، اختار من تحت 👇`,
       { parse_mode: "HTML", reply_markup: kb }
     );
     return;
@@ -389,7 +390,7 @@ export async function handleGuestUpdate(bot: Bot, ctx: Context) {
     if (now - lastNotice > ACK_WINDOW_MS) {
       guestLastClosedNotice.set(uid, now);
       await ctx.reply(
-        "أهلاً بك 🌙 استقبال الرسائل مغلق مؤقتاً من طرف مصطفى حالياً، تقدر تحاول في وقت تاني بإذن الله."
+        `أهلاً بك 🌙 استقبال الرسائل مغلق مؤقتاً من طرف ${esc(getOwnerName())} حالياً، تقدر تحاول في وقت تاني بإذن الله.`
       );
     }
     return;
@@ -399,7 +400,7 @@ export async function handleGuestUpdate(bot: Bot, ctx: Context) {
     const strikes = (guestSpamStrikes.get(uid) ?? 0) + 1;
     guestSpamStrikes.set(uid, strikes);
     if (strikes <= 2) {
-      await ctx.reply("⏳ من فضلك هدي شوية؛ رسائلك وصلت بالفعل وبننتظر رد مصطفى.");
+      await ctx.reply(`⏳ من فضلك هدي شوية؛ رسائلك وصلت بالفعل وبننتظر رد ${esc(getOwnerName())}.`);
     }
     return;
   }
@@ -413,12 +414,12 @@ export async function handleGuestUpdate(bot: Bot, ctx: Context) {
     state.addInbox(uid, name, username, text, { direction: "in", guestMsgId: msg.message_id, status: "replied" });
     const recent = state
       .listGuestHistory(uid, 6)
-      .map((r) => `${r.direction === "in" ? "الزائر" : "رشدان"}: ${r.text}`)
+      .map((r) => `${r.direction === "in" ? "الزائر" : getBotName()}: ${r.text}`)
       .join("\n");
     await ctx.replyWithChatAction("typing");
     const reply = await chatWithGuestAsRashdan(name, recent, text);
     state.addInbox(uid, name, username, reply, { direction: "ai", status: "replied" });
-    const kb = new InlineKeyboard().text("✉️ ابعت لمصطفى دلوقتي", "gmode:relay");
+    const kb = new InlineKeyboard().text(`✉️ ابعت إلى ${getOwnerName()} دلوقتي`, "gmode:relay");
     await ctx.reply(reply, { reply_markup: kb });
     return;
   }
@@ -433,7 +434,7 @@ export async function handleGuestUpdate(bot: Bot, ctx: Context) {
       const strikes = (guestSpamStrikes.get(uid) ?? 0) + 1;
       guestSpamStrikes.set(uid, strikes);
       if (strikes === 1) {
-        await ctx.reply("⚠️ من فضلك ابعت رسالتك واضحة ومكتملة بدون نقط أو تكرار عشان أقدر أوصّلها لمصطفى.");
+        await ctx.reply(`⚠️ من فضلك ابعت رسالتك واضحة ومكتملة بدون نقط أو تكرار عشان أقدر أوصّلها إلى ${esc(getOwnerName())}.`);
       } else if (strikes === 2) {
         await ctx.reply("🚫 تنبيه: لو استمر التكرار أو الرسائل الفارغة هيتم تجاهل رسائلك مؤقتاً.");
       }
@@ -524,26 +525,27 @@ async function sendToGuest(
   try {
     let sentMsgId: number | undefined;
     let loggedText = replyText;
+    const ownerName = getOwnerName();
     if (msg.photo?.length) {
       const m = await bot.api.sendPhoto(guestChatId, msg.photo[msg.photo.length - 1].file_id, {
-        caption: replyText ? `✉️ رد مصطفى:\n${replyText}` : "✉️ رد مصطفى",
+        caption: replyText ? `✉️ رد ${ownerName}:\n${replyText}` : `✉️ رد ${ownerName}`,
       });
       sentMsgId = m.message_id;
       loggedText = replyText ? `🖼️ ${replyText}` : "🖼️ [صورة]";
     } else if (msg.voice) {
       const m = await bot.api.sendVoice(guestChatId, msg.voice.file_id, {
-        caption: "✉️ رسالة صوتية من مصطفى",
+        caption: `✉️ رسالة صوتية من ${ownerName}`,
       });
       sentMsgId = m.message_id;
       loggedText = "🎤 [رسالة صوتية]";
     } else if (msg.document) {
       const m = await bot.api.sendDocument(guestChatId, msg.document.file_id, {
-        caption: replyText ? `✉️ رد مصطفى:\n${replyText}` : undefined,
+        caption: replyText ? `✉️ رد ${ownerName}:\n${replyText}` : undefined,
       });
       sentMsgId = m.message_id;
       loggedText = replyText ? `📎 ${replyText}` : "📎 [ملف]";
     } else if (replyText) {
-      const m = await bot.api.sendMessage(guestChatId, `✉️ <b>رد مصطفى:</b>\n${esc(replyText)}`, {
+      const m = await bot.api.sendMessage(guestChatId, `✉️ <b>رد ${esc(ownerName)}:</b>\n${esc(replyText)}`, {
         parse_mode: "HTML",
       });
       sentMsgId = m.message_id;
@@ -616,7 +618,7 @@ export async function tryHandleOwnerReply(bot: Bot, ctx: Context): Promise<boole
       await exitLiveChat(
         bot,
         ownerId,
-        `⏰ انتهت مهلة المحادثة المباشرة مع <b>${esc(active.guestName)}</b> تلقائياً بعد 15 دقيقة، وتم توجيه رسالتك للمعلم رشدان.`
+        `⏰ انتهت مهلة المحادثة المباشرة مع <b>${esc(active.guestName)}</b> تلقائياً بعد 15 دقيقة، وتم توجيه رسالتك إلى ${esc(getBotName())}.`
       );
       return false;
     }
@@ -648,8 +650,7 @@ export async function generateSuggestedReplies(guestName: string, guestText: str
     [
       {
         role: "system",
-        content:
-          'أنت المعلم رشدان، مساعد مصطفى. اقترح من 1 إلى 3 ردود قصيرة ومهذبة بالنيابة عن مصطفى (بالعامية المصرية الراقية أو الفصحى البسيطة) ليرد بها على الزائر. أعد النتيجة بصيغة JSON فقط هكذا: {"replies": ["الرد الأول", "الرد الثاني"]}. لا تضع أي شروحات خارج الرد.',
+        content: `أنت ${getBotName()}، مساعد ${getOwnerName()}. أسلوبك: ${CFG.persona}. اقترح من 1 إلى 3 ردود قصيرة ومهذبة بالنيابة عن ${getOwnerName()} ليرد بها على الزائر. أعد النتيجة بصيغة JSON فقط هكذا: {"replies": ["الرد الأول", "الرد الثاني"]}. لا تضع أي شروحات خارج الرد.`,
       },
       {
         role: "user",
@@ -670,7 +671,7 @@ export function buildGuestHistoryView(guestChatId: string) {
   for (const r of history) {
     const time = new Date(r.created).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
     const dir = r.direction ?? "in";
-    const prefix = dir === "out" ? "✉️ <b>مصطفى</b>" : dir === "ai" ? "🤖 <b>رشدان</b>" : `👤 <b>${esc(name)}</b>`;
+    const prefix = dir === "out" ? `✉️ <b>${esc(getOwnerName())}</b>` : dir === "ai" ? `🤖 <b>${esc(getBotName())}</b>` : `👤 <b>${esc(name)}</b>`;
     lines.push(`${prefix} <i>(${time})</i>:\n${esc(truncate(r.text, 250))}`);
   }
   if (!history.length) lines.push("لا توجد رسائل مسجلة بعد.");
@@ -709,7 +710,7 @@ export function registerContact(bot: Bot) {
     if (!reacted) {
       await bot.api.sendMessage(ticket.guest_chat_id, `${emoji}`).catch(() => {});
     }
-    state.addInbox(ticket.guest_chat_id, ticket.guest_name, ticket.guest_username, `[تفاعل مصطفى بـ ${emoji}]`, {
+    state.addInbox(ticket.guest_chat_id, ticket.guest_name, ticket.guest_username, `[تفاعل ${getOwnerName()} بـ ${emoji}]`, {
       direction: "out",
       status: "replied",
     });
@@ -800,7 +801,7 @@ export function registerContact(bot: Bot) {
     const ticket = state.getInboxById(entry.ticketId);
     if (!ticket) return void (await ctx.answerCallbackQuery("التذكرة غير موجودة"));
     try {
-      const m = await bot.api.sendMessage(ticket.guest_chat_id, `✉️ <b>رد مصطفى:</b>\n${esc(chosen)}`, {
+      const m = await bot.api.sendMessage(ticket.guest_chat_id, `✉️ <b>رد ${esc(getOwnerName())}:</b>\n${esc(chosen)}`, {
         parse_mode: "HTML",
       });
       state.addInbox(ticket.guest_chat_id, ticket.guest_name, ticket.guest_username, chosen, {

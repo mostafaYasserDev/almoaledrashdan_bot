@@ -450,8 +450,8 @@
         <div class="logo-wrap" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M21.94 3.46a1.1 1.1 0 0 0-1.15-.18L2.7 10.67a1.1 1.1 0 0 0 .06 2.06l4.64 1.5 1.82 5.56a1.1 1.1 0 0 0 1.85.42l2.63-2.6 4.74 3.48a1.1 1.1 0 0 0 1.73-.66L22.3 4.6a1.1 1.1 0 0 0-.36-1.14ZM9.74 14.37l-.74 3.16-1.08-3.3 8.9-5.6-7.08 5.74Z"/></svg>
         </div>
-        <h1>إعداد بوت المعلم رشدان</h1>
-        <p class="subtitle">تجهيز سريع وتشغيل تلقائي على جهازك في أقل من دقيقة</p>
+        <h1>إعداد بوت تليجرام الشخصي</h1>
+        <p class="subtitle">تجهيز سريع وتشغيل تلقائي باسم وشخصية بوتك في أقل من دقيقة</p>
         <div class="env-badges">
           <span class="env-chip ok" id="bunChip">Bun ✅</span>
           <span class="env-chip" id="ocChip">OpenCode …</span>
@@ -478,7 +478,13 @@
             <input id="token" type="password" placeholder="123456789:AAH..." autocomplete="off" />
             <button class="btn btn-secondary" id="verifyBtn" type="button">فحص التوكن</button>
           </div>
-          <p class="helper">احصل عليه من @BotFather عبر أمر <code>/newbot</code>، ثم اضغط «فحص التوكن» للتأكد.</p>
+          <div class="helper" style="background:rgba(255,255,255,0.04);padding:10px 12px;border-radius:12px;border:1px solid rgba(255,255,255,0.07);margin-top:8px;">
+            <b>طريقة إنشاء بوت جديد في @BotFather:</b><br/>
+            1. افتح <a class="hint-tag" href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a> واضغط Start ثم أرسل <code>/newbot</code>.<br/>
+            2. اكتب <b>اسم البوت</b> الذي تريده (مثلاً: مساعدي الشخصي) — سيأخذ البوت هذا الاسم تلقائياً.<br/>
+            3. اكتب <b>معرّف البوت (Username)</b> بالإنجليزية ويجب أن ينتهي بـ <code>bot</code> أو <code>_bot</code> (مثال: <code>my_assistant_bot</code>).<br/>
+            4. انسخ التوكن والصقه هنا ثم اضغط <b>«فحص التوكن»</b>.
+          </div>
         </div>
 
         <div class="bot-chip" id="botChip">
@@ -494,6 +500,25 @@
 
       <!-- STEP 2 -->
       <div class="step-panel" id="step2">
+        <div class="field">
+          <label>
+            <span>اسمك الظاهر للزوار (Owner Name)</span>
+          </label>
+          <input id="ownerName" class="rtl-input" type="text" placeholder="مثال: أحمد" autocomplete="off" />
+          <p class="helper">الاسم الذي يذكره البوت عندما يستقبل رسائل الناس لك.</p>
+        </div>
+
+        <div class="field">
+          <label>
+            <span>شخصية وأسلوب البوت</span>
+          </label>
+          <select id="persona" class="rtl-input">
+            <option value="ودود ومرح يمزج بين الفصحى البسيطة والعامية اللطيفة، ويفهم النكات بروح ذكية">ودود ومرح (فصحى + عامية لطيفة)</option>
+            <option value="عملي ومختصر يتحدث بالعربية الفصحى السهلة والمباشرة">عملي ومختصر (فصحى واضحة)</option>
+            <option value="رسمي ومهني جداً وموجز في ردوده">رسمي ومهني</option>
+          </select>
+        </div>
+
         <div class="field">
           <label>
             <span>معرّف حسابك في تليجرام (Your User ID)</span>
@@ -530,7 +555,7 @@
           </div>
           <div class="field">
             <label><span>الوكيل الافتراضي (DEFAULT_AGENT)</span></label>
-            <input id="defaultAgent" type="text" value="rashdan" />
+            <input id="defaultAgent" type="text" value="assistant" />
           </div>
         </div>
 
@@ -560,10 +585,18 @@
       </div>
 
       <footer class="footer-note">
-        واجهت مشكلة أو عندك اقتراح؟
-        <a href="https://t.me/almoaledrashdan_bot?start=feedback" target="_blank" rel="noreferrer">
-          تواصل مع المطور عبر @almoaledrashdan_bot ↗
-        </a>
+        <div>
+          أعجبك المشروع؟ لا تنسَ دعمنا بـ ⭐ على
+          <a href="https://github.com/mostafaYasserDev/almoaledrashdan_bot" target="_blank" rel="noreferrer">GitHub ↗</a>
+          • تابع قناتنا:
+          <a href="https://t.me/mostafaYasserDev" target="_blank" rel="noreferrer">@mostafaYasserDev ↗</a>
+        </div>
+        <div style="margin-top:6px;">
+          واجهت مشكلة أو عندك اقتراح؟
+          <a href="https://t.me/almoaledrashdan_bot?start=feedback" target="_blank" rel="noreferrer">
+            تواصل معنا عبر @almoaledrashdan_bot ↗
+          </a>
+        </div>
       </footer>
     </section>
   </main>
@@ -721,6 +754,9 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             token,
+            botName: verifiedBot?.first_name || "",
+            ownerName: $("ownerName").value.trim(),
+            persona: $("persona").value,
             allowedUsers,
             groqKey: $("groqKey").value.trim(),
             workdir: $("workdir").value.trim(),

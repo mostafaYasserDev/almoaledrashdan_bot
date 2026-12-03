@@ -1,5 +1,5 @@
 import type { Bot } from "grammy";
-import { CFG } from "./config";
+import { CFG, getBotName } from "./config";
 import { esc, truncate } from "./format";
 import * as oc from "./oc";
 import * as state from "./state";
@@ -125,7 +125,7 @@ export async function runPrompt(
       if (row?.voice_mode && finalText && finalText.trim()) {
         void synthesizeArabicVoice(finalText)
           .then((voice) => {
-            if (voice) return bot.api.sendAudio(chatId, voice, { title: "المعلم رشدان" });
+            if (voice) return bot.api.sendAudio(chatId, voice, { title: getBotName() });
           })
           .catch((e) => console.error("TTS failed:", e));
       }

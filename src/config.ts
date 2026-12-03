@@ -34,7 +34,7 @@ const DEFAULT_MODELS = [
   "ollama/qwen2.5-coder:3b",
 ];
 
-const DEFAULT_AGENTS = ["rashdan", "build", "plan", "general", "explore"];
+const DEFAULT_AGENTS = ["assistant", "build", "plan", "general", "explore"];
 
 const isTest = process.env.NODE_ENV === "test" || process.argv.some((a) => a.endsWith(".test.ts"));
 export const DB_PATH = process.env.DB_PATH || env.DB_PATH || (isTest ? ":memory:" : join(APP_DIR, "state.db"));
@@ -44,8 +44,14 @@ export const CFG = {
   allowed: csv(env.ALLOWED_USERS || process.env.ALLOWED_USERS).map(Number).filter(Boolean),
   workdir: env.WORKDIR || HOME,
   defaultModel: env.DEFAULT_MODEL || "opencode/deepseek-v4.1-flash-free",
-  defaultAgent: env.DEFAULT_AGENT || "rashdan",
+  defaultAgent: env.DEFAULT_AGENT || "assistant",
   agents: csv(env.AGENTS).length ? csv(env.AGENTS) : DEFAULT_AGENTS,
+  botName: env.BOT_NAME || process.env.BOT_NAME || "",
+  ownerName: env.OWNER_NAME || process.env.OWNER_NAME || "صاحب البوت",
+  persona:
+    env.BOT_PERSONA ||
+    process.env.BOT_PERSONA ||
+    "ودود وعملي يمزج بين الفصحى المبسطة واللهجة اللطيفة",
   groqKey: env.GROQ_API_KEY || "",
   models: csv(env.MODELS).length ? csv(env.MODELS) : DEFAULT_MODELS,
   fallbacks: csv(env.FALLBACKS).length
@@ -55,3 +61,15 @@ export const CFG = {
     env.OPENCODE_SERVICE_STATE || join(HOME, ".local/state/opencode/service.json"),
   cli: env.OPENCODE_CLI || "",
 };
+
+export function setDetectedBotName(name: string) {
+  if (!CFG.botName && name.trim()) CFG.botName = name.trim();
+}
+
+export function getBotName(): string {
+  return CFG.botName || "المساعد";
+}
+
+export function getOwnerName(): string {
+  return CFG.ownerName || "صاحب البوت";
+}

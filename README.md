@@ -1,6 +1,6 @@
-# 🤖 المعلم رشدان (`opencode-telegram`)
+# 🤖 بوت تليجرام الشخصي الذكي (`OpenCode × Telegram`)
 
-بوت تليجرام متكامل مبني بـ **Bun + TypeScript + grammY + SQLite** يجمع بين **4 أنظمة معزولة وآمنة** في بوت واحد:
+بوت تليجرام متكامل مبني بـ **Bun + TypeScript + grammY + SQLite** يأخذ **اسم وشخصية البوت الذي تنشئه بنفسك** في `@BotFather`، ويجمع بين **4 أنظمة معزولة وآمنة** في بوت واحد:
 1. **مساعد شخصي ذكي على جهازك** عبر خادم **OpenCode** المحلي.
 2. **لوحة تحكم موحدة (`/menu`)** تدير كل المزايا بالأزرار دون زحمة أوامر.
 3. **بوابة تواصل احترافية مع الزوار (`Contact Relay`)** بعزل أمني تام عن جهازك.
@@ -99,15 +99,17 @@ irm https://raw.githubusercontent.com/mostafaYasserDev/almoaledrashdan_bot/main/
 ---
 
 ### 💡 ملاحظات سريعة:
+- **إنشاء البوت في `@BotFather`**: أرسل `/newbot` ← اكتب **اسم البوت** ← اكتب **معرّف البوت** باللغة الإنجليزية منتهياً بـ `bot` أو `_bot` ← انسخ التوكن في واجهة الإعداد.
 - **مفتاح Groq API (مجاني)**: يُستخدم لتفريغ الرسائل الصوتية، اقتراحات الردود، وذكاء الجروبات/الزوار. احصل عليه مجاناً من [console.groq.com/keys](https://console.groq.com/keys) وتقدر تفحصه مباشرة من واجهة الإعداد.
 - **التشغيل التلقائي عند إعادة تشغيل الجهاز**:
   - **Linux**: عبر `systemd --user` (`opencode-telegram.service`).
   - **macOS**: عبر `launchd` (`com.rashdan.bot.plist`).
   - **Windows**: عبر مجلد `Startup` (`RashdanBot.vbs`).
 
-### 🐞 الإبلاغ عن مشكلة أو اقتراح:
-واجهت مشكلة أو عندك فكرة تطوير؟ تواصل مباشرة عبر البوت الأساسي للمطور:
-👉 **[t.me/almoaledrashdan_bot?start=feedback](https://t.me/almoaledrashdan_bot?start=feedback)**
+### 🌟 ادعم المشروع وتابعنا:
+- ⭐ **أعجبك المشروع؟** لا تنسَ دعمنا بعمل **نجمة (Star)** على [المستودع في GitHub](https://github.com/mostafaYasserDev/almoaledrashdan_bot) — ده بيشجعنا نطور أكتر!
+- 📢 **تابع قناتنا على تليجرام** لكل التحديثات والمشاريع الجديدة: **[t.me/mostafaYasserDev](https://t.me/mostafaYasserDev)**
+- 🐞 **واجهت مشكلة أو عندك اقتراح؟** تواصل معنا مباشرة عبر: **[t.me/almoaledrashdan_bot?start=feedback](https://t.me/almoaledrashdan_bot?start=feedback)**
 
 ---
 
