@@ -1,5 +1,11 @@
 # 🤖 بوت تليجرام الشخصي الذكي (`OpenCode × Telegram`)
 
+[![CI](https://github.com/mostafaYasserDev/almoaledrashdan_bot/actions/workflows/ci.yml/badge.svg)](https://github.com/mostafaYasserDev/almoaledrashdan_bot/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Bun](https://img.shields.io/badge/Runtime-Bun-f9f1e1?logo=bun)](https://bun.sh)
+[![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
+[![GitHub stars](https://img.shields.io/github/stars/mostafaYasserDev/almoaledrashdan_bot?style=social)](https://github.com/mostafaYasserDev/almoaledrashdan_bot)
+
 بوت تليجرام متكامل مبني بـ **Bun + TypeScript + grammY + SQLite** يأخذ **اسم وشخصية البوت الذي تنشئه بنفسك** في `@BotFather`، ويجمع بين **4 أنظمة معزولة وآمنة** في بوت واحد:
 1. **مساعد شخصي ذكي على جهازك** عبر خادم **OpenCode** المحلي.
 2. **لوحة تحكم موحدة (`/menu`)** تدير كل المزايا بالأزرار دون زحمة أوامر.
@@ -100,6 +106,7 @@ irm https://raw.githubusercontent.com/mostafaYasserDev/almoaledrashdan_bot/main/
 
 ### 💡 ملاحظات سريعة:
 - **إنشاء البوت في `@BotFather`**: أرسل `/newbot` ← اكتب **اسم البوت** ← اكتب **معرّف البوت** باللغة الإنجليزية منتهياً بـ `bot` أو `_bot` ← انسخ التوكن في واجهة الإعداد.
+- **مزود الذكاء في OpenCode**: إذا كانت هذه أول مرة تثبّت فيها `opencode`، تأكد من ربط مزود الذكاء عبر الأمر `opencode auth` في الطرفية (أو استخدم الموديلات المجانية الافتراضية).
 - **مفتاح Groq API (مجاني)**: يُستخدم لتفريغ الرسائل الصوتية، اقتراحات الردود، وذكاء الجروبات/الزوار. احصل عليه مجاناً من [console.groq.com/keys](https://console.groq.com/keys) وتقدر تفحصه مباشرة من واجهة الإعداد.
 - **التشغيل التلقائي عند إعادة تشغيل الجهاز**:
   - **Linux**: عبر `systemd --user` (`opencode-telegram.service`).
