@@ -12,6 +12,28 @@ function sanitizeEnvVal(v: string): string {
   return v.replace(/[\r\n]/g, "").trim();
 }
 
+function findOpenCode(): string | null {
+  const candidates =
+    process.platform === "win32"
+      ? [
+          join(HOME, ".bun/bin/opencode.exe"),
+          join(HOME, ".opencode/bin/opencode.exe"),
+          join(process.env.APPDATA || "", "npm/opencode.cmd"),
+        ]
+      : [
+          join(HOME, ".opencode/bin/opencode"),
+          join(HOME, ".bun/bin/opencode"),
+          join(HOME, ".local/bin/opencode"),
+          "/usr/local/bin/opencode",
+          "/opt/homebrew/bin/opencode",
+          "/opt/OpenCode/opencode",
+        ];
+  for (const p of candidates) {
+    if (p && existsSync(p)) return p;
+  }
+  return Bun.which("opencode") || null;
+}
+
 async function runCmd(cmd: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   try {
     const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe" });
@@ -26,14 +48,74 @@ async function runCmd(cmd: string[]): Promise<{ code: number; stdout: string; st
   }
 }
 
-async function setupSystemdAndStart(): Promise<{ ok: boolean; message: string }> {
+async function setupAutoStartAndRun(): Promise<{ ok: boolean; message: string }> {
   const bunBin = process.execPath;
-  const serviceDir = join(HOME, ".config/systemd/user");
-  const servicePath = join(serviceDir, "opencode-telegram.service");
   const logPath = join(APP_DIR, "bot.log");
-  const pathEnv = `${join(HOME, ".bun/bin")}:/usr/local/bin:/usr/bin:/bin`;
 
-  const unit = `[Unit]
+  // 1. Windows: Startup VBS script + detached background run
+  if (process.platform === "win32") {
+    try {
+      const startupDir = join(
+        process.env.APPDATA || join(HOME, "AppData/Roaming"),
+        "Microsoft/Windows/Start Menu/Programs/Startup"
+      );
+      mkdirSync(startupDir, { recursive: true });
+      const vbsPath = join(startupDir, "RashdanBot.vbs");
+      const vbs = `Set WshShell = CreateObject("WScript.Shell")\nWshShell.CurrentDirectory = "${APP_DIR.replace(/\\/g, "\\\\")}"\nWshShell.Run """${bunBin.replace(/\\/g, "\\\\")}"" run src/index.ts", 0, False\n`;
+      writeFileSync(vbsPath, vbs, "utf8");
+      const proc = Bun.spawn([bunBin, "run", "src/index.ts"], {
+        cwd: APP_DIR,
+        stdin: "ignore",
+        stdout: Bun.file(logPath),
+        stderr: Bun.file(logPath),
+      });
+      proc.unref();
+      return { ok: true, message: "تم التشغيل وإضافة البوت لبدء التشغيل التلقائي في ويندوز" };
+    } catch (e: any) {
+      return { ok: false, message: `تعذر الإعداد على ويندوز: ${e?.message ?? e}` };
+    }
+  }
+
+  // 2. macOS: launchd LaunchAgent
+  if (process.platform === "darwin") {
+    try {
+      const agentsDir = join(HOME, "Library/LaunchAgents");
+      mkdirSync(agentsDir, { recursive: true });
+      const plistPath = join(agentsDir, "com.rashdan.bot.plist");
+      const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.rashdan.bot</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${bunBin}</string>
+    <string>run</string>
+    <string>src/index.ts</string>
+  </array>
+  <key>WorkingDirectory</key><string>${APP_DIR}</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>${logPath}</string>
+  <key>StandardErrorPath</key><string>${logPath}</string>
+</dict>
+</plist>`;
+      writeFileSync(plistPath, plist, "utf8");
+      await runCmd(["launchctl", "unload", plistPath]);
+      const loaded = await runCmd(["launchctl", "load", "-w", plistPath]);
+      if (loaded.code === 0) {
+        return { ok: true, message: "الخدمة نشطة وتعمل تلقائياً عند الإقلاع (macOS launchd)" };
+      }
+    } catch {}
+  }
+
+  // 3. Linux: systemd --user
+  if (process.platform === "linux") {
+    const serviceDir = join(HOME, ".config/systemd/user");
+    const servicePath = join(serviceDir, "opencode-telegram.service");
+    const pathEnv = `${join(HOME, ".bun/bin")}:${join(HOME, ".opencode/bin")}:/usr/local/bin:/usr/bin:/bin`;
+
+    const unit = `[Unit]
 Description=OpenCode Telegram Bot (Rashdan)
 After=network-online.target
 Wants=network-online.target
@@ -51,27 +133,27 @@ StandardError=append:${logPath}
 [Install]
 WantedBy=default.target
 `;
-
-  const hasSystemctl = (await runCmd(["which", "systemctl"])).code === 0;
-  if (hasSystemctl) {
-    mkdirSync(serviceDir, { recursive: true });
-    writeFileSync(servicePath, unit, "utf8");
-    const reload = await runCmd(["systemctl", "--user", "daemon-reload"]);
-    if (reload.code === 0) {
-      await runCmd(["systemctl", "--user", "enable", "opencode-telegram.service"]);
-      const restart = await runCmd(["systemctl", "--user", "restart", "opencode-telegram.service"]);
-      if (restart.code === 0) {
-        const user = process.env.USER;
-        if (user) await runCmd(["loginctl", "enable-linger", user]);
-        const active = await runCmd(["systemctl", "--user", "is-active", "opencode-telegram.service"]);
-        if (active.stdout === "active") {
-          return { ok: true, message: "الخدمة نشطة وتعمل تلقائياً عند الإقلاع (systemd)" };
+    const hasSystemctl = (await runCmd(["which", "systemctl"])).code === 0;
+    if (hasSystemctl) {
+      mkdirSync(serviceDir, { recursive: true });
+      writeFileSync(servicePath, unit, "utf8");
+      const reload = await runCmd(["systemctl", "--user", "daemon-reload"]);
+      if (reload.code === 0) {
+        await runCmd(["systemctl", "--user", "enable", "opencode-telegram.service"]);
+        const restart = await runCmd(["systemctl", "--user", "restart", "opencode-telegram.service"]);
+        if (restart.code === 0) {
+          const user = process.env.USER;
+          if (user) await runCmd(["loginctl", "enable-linger", user]);
+          const active = await runCmd(["systemctl", "--user", "is-active", "opencode-telegram.service"]);
+          if (active.stdout === "active") {
+            return { ok: true, message: "الخدمة نشطة وتعمل تلقائياً عند الإقلاع (systemd)" };
+          }
         }
       }
     }
   }
 
-  // Fallback for environments without systemd --user (e.g. containers / macOS / WSL)
+  // Fallback
   try {
     const proc = Bun.spawn([bunBin, "run", "src/index.ts"], {
       cwd: APP_DIR,
@@ -80,7 +162,7 @@ WantedBy=default.target
       stderr: Bun.file(logPath),
     });
     proc.unref();
-    return { ok: true, message: "تم تشغيل البوت في الخلفية (بدون systemd)" };
+    return { ok: true, message: "تم تشغيل البوت في الخلفية" };
   } catch (e: any) {
     return { ok: false, message: `تعذر تشغيل البوت: ${e?.message ?? e}` };
   }
@@ -104,7 +186,19 @@ const server = Bun.serve({
       return Response.json({
         hasEnv: existsSync(ENV_PATH),
         defaultWorkdir: HOME,
+        platform: process.platform,
+        hasBun: true,
+        hasOpenCode: Boolean(findOpenCode()),
       });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/install-opencode") {
+      const res =
+        process.platform === "win32"
+          ? await runCmd([process.execPath, "install", "-g", "opencode-ai"])
+          : await runCmd(["bash", "-lc", "curl -fsSL https://opencode.ai/install | bash || bun install -g opencode-ai"]);
+      const found = Boolean(findOpenCode());
+      return Response.json({ ok: found || res.code === 0, hasOpenCode: found });
     }
 
     if (req.method === "POST" && url.pathname === "/api/verify-token") {
@@ -122,6 +216,24 @@ const server = Bun.serve({
         return Response.json({ ok: true, bot: j.result });
       } catch {
         return Response.json({ ok: false, error: "تعذر الاتصال بسيرفر تليجرام" }, { status: 502 });
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/verify-groq") {
+      const body = await req.json().catch(() => ({}));
+      const groqKey = sanitizeEnvVal(String(body.groqKey ?? ""));
+      if (!groqKey) return Response.json({ ok: false, error: "أدخل مفتاح Groq أولاً" }, { status: 400 });
+      try {
+        const res = await fetch("https://api.groq.com/openai/v1/models", {
+          headers: { Authorization: `Bearer ${groqKey}` },
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!res.ok) {
+          return Response.json({ ok: false, error: "مفتاح Groq غير صالح أو منتهي" }, { status: 400 });
+        }
+        return Response.json({ ok: true });
+      } catch {
+        return Response.json({ ok: false, error: "تعذر الاتصال بـ Groq" }, { status: 502 });
       }
     }
 
@@ -149,9 +261,11 @@ const server = Bun.serve({
       if (groqKey) envLines.push(`GROQ_API_KEY=${groqKey}`);
 
       writeFileSync(ENV_PATH, envLines.join("\n") + "\n", "utf8");
-      chmodSync(ENV_PATH, 0o600);
+      if (process.platform !== "win32") {
+        chmodSync(ENV_PATH, 0o600);
+      }
 
-      const svc = await setupSystemdAndStart();
+      const svc = await setupAutoStartAndRun();
       if (!svc.ok) {
         return Response.json({ ok: false, error: svc.message }, { status: 500 });
       }

@@ -359,6 +359,16 @@ export async function handleGuestUpdate(bot: Bot, ctx: Context) {
     return;
   }
 
+  if (/^\/start\s+feedback(\s|$)/i.test(text)) {
+    state.markGuestGreeted(uid);
+    state.setGuestMode(uid, "relay");
+    await ctx.reply(
+      "🐞 أهلاً بك! هنا قناة الملاحظات والبلاغات لمشروع <b>المعلم رشدان</b>.\n\nاكتب المشكلة أو الاقتراح اللي واجهتك (وتقدر تبعت لقطة شاشة)، وأنا هوصّلها لمصطفى فوراً.",
+      { parse_mode: "HTML" }
+    );
+    return;
+  }
+
   if (text === "/start" || text === "/help") {
     state.markGuestGreeted(uid);
     const kb = new InlineKeyboard()

@@ -6,7 +6,7 @@
   <title>إعداد المعلم رشدان — Telegram × Apple Setup</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
       --bg: #0b111a;
@@ -28,7 +28,7 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
-      font-family: "Cairo", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-family: "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       background: var(--bg);
       color: var(--text);
       min-height: 100dvh;
@@ -394,6 +394,43 @@
       box-shadow: 0 0 10px var(--green);
     }
 
+    .env-badges {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .env-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      color: #e2e8f0;
+    }
+    .env-chip.ok { border-color: rgba(48, 209, 88, 0.35); color: var(--green); background: rgba(48, 209, 88, 0.09); }
+    .env-chip.warn { border-color: rgba(255, 214, 10, 0.4); color: var(--amber); background: rgba(255, 214, 10, 0.1); cursor: pointer; }
+
+    .footer-note {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .footer-note a {
+      color: var(--tg-blue);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .footer-note a:hover { text-decoration: underline; }
+
     @media (max-width: 480px) {
       .glass-card { padding: 22px 16px; border-radius: 22px; }
       h1 { font-size: 1.3rem; }
@@ -415,6 +452,10 @@
         </div>
         <h1>إعداد بوت المعلم رشدان</h1>
         <p class="subtitle">تجهيز سريع وتشغيل تلقائي على جهازك في أقل من دقيقة</p>
+        <div class="env-badges">
+          <span class="env-chip ok" id="bunChip">Bun ✅</span>
+          <span class="env-chip" id="ocChip">OpenCode …</span>
+        </div>
         <div id="existingPill" class="existing-pill">⚠️ يوجد ملف .env حالي — سيتم تحديثه بالقيم الجديدة</div>
       </header>
 
@@ -464,11 +505,14 @@
 
         <div class="field">
           <label>
-            <span>مفتاح Groq API (اختياري — للصوت وذكاء الجروبات)</span>
-            <a class="hint-tag" href="https://console.groq.com/keys" target="_blank" rel="noreferrer">Groq Console ↗</a>
+            <span>مفتاح Groq API (اختياري ومجاني — للصوت وذكاء الجروبات)</span>
+            <a class="hint-tag" href="https://console.groq.com/keys" target="_blank" rel="noreferrer">احصل عليه مجاناً ↗</a>
           </label>
-          <input id="groqKey" type="password" placeholder="gsk_..." autocomplete="off" />
-          <p class="helper">مطلوب لتفريغ الرسائل الصوتية واقتراحات الردود السريعة وذكاء المعلم رشدان في الجروبات.</p>
+          <div class="input-row">
+            <input id="groqKey" type="password" placeholder="gsk_..." autocomplete="off" />
+            <button class="btn btn-secondary" id="verifyGroqBtn" type="button">فحص المفتاح</button>
+          </div>
+          <p class="helper" id="groqHelper">افتح console.groq.com/keys وأنشئ مفتاحاً مجانياً لتفريغ الصوت واقتراحات الردود وذكاء الجروبات.</p>
         </div>
 
         <button class="accordion-btn" id="advBtn" type="button">
@@ -514,6 +558,13 @@
           </a>
         </div>
       </div>
+
+      <footer class="footer-note">
+        واجهت مشكلة أو عندك اقتراح؟
+        <a href="https://t.me/almoaledrashdan_bot?start=feedback" target="_blank" rel="noreferrer">
+          تواصل مع المطور عبر @almoaledrashdan_bot ↗
+        </a>
+      </footer>
     </section>
   </main>
 
@@ -551,8 +602,54 @@
       .then((d) => {
         if (d.hasEnv) $("existingPill").style.display = "block";
         if (d.defaultWorkdir) $("workdir").value = d.defaultWorkdir;
+        const oc = $("ocChip");
+        if (d.hasOpenCode) {
+          oc.textContent = "OpenCode ✅";
+          oc.className = "env-chip ok";
+        } else {
+          oc.textContent = "OpenCode غير مثبت — اضغط للتثبيت";
+          oc.className = "env-chip warn";
+          oc.onclick = async () => {
+            oc.textContent = "جاري تثبيت OpenCode…";
+            const res = await fetch("/api/install-opencode", { method: "POST" }).then((r) => r.json()).catch(() => ({}));
+            if (res.hasOpenCode || res.ok) {
+              oc.textContent = "OpenCode ✅";
+              oc.className = "env-chip ok";
+              oc.onclick = null;
+            } else {
+              oc.textContent = "OpenCode ⚠️ (ثبّته من opencode.ai)";
+            }
+          };
+        }
       })
       .catch(() => {});
+
+    $("verifyGroqBtn").addEventListener("click", async () => {
+      clearError();
+      const groqKey = $("groqKey").value.trim();
+      if (!groqKey) return showError("أدخل مفتاح Groq أولاً للفحص.");
+      $("verifyGroqBtn").disabled = true;
+      $("verifyGroqBtn").textContent = "جاري الفحص…";
+      try {
+        const res = await fetch("/api/verify-groq", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ groqKey }),
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          $("groqHelper").textContent = "✅ مفتاح Groq شغّال وممتاز!";
+          $("groqHelper").style.color = "var(--green)";
+        } else {
+          showError(data.error || "مفتاح Groq غير صالح.");
+        }
+      } catch {
+        showError("تعذر فحص مفتاح Groq.");
+      } finally {
+        $("verifyGroqBtn").disabled = false;
+        $("verifyGroqBtn").textContent = "فحص المفتاح";
+      }
+    });
 
     $("advBtn").addEventListener("click", () => {
       const open = $("advBody").classList.toggle("open");

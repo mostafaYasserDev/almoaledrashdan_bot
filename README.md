@@ -80,25 +80,34 @@ tests/                     # اختبارات الوحدة (bun test)
 
 ---
 
-## 🚀 التثبيت والتشغيل بأمر واحد (للمبتدئين والمحترفين)
+## 🚀 التثبيت والتشغيل بأمر واحد (Windows • macOS • Linux)
 
-نزّل المشروع وشغّل `./setup.sh` فقط:
+المثبّت التلقائي ينزّل المشروع، ويثبّت `Bun` و`OpenCode` والمكتبات تلقائياً، ويفتح لك واجهة ويب محلية لإدخال التوكن والـ ID، ثم يفعّل التشغيل التلقائي عند إقلاع الجهاز:
+
+### 🐧 Linux & 🍎 macOS (أمر واحد في Terminal):
 ```bash
-git clone https://github.com/mostafaYasserDev/almoaledrashdan_bot.git
-cd almoaledrashdan_bot
-./setup.sh
+curl -fsSL https://raw.githubusercontent.com/mostafaYasserDev/almoaledrashdan_bot/main/setup.sh | bash
 ```
+*(أو بعد تنزيل الريبو: شغّل `./setup.sh` أو انقر نقراً مزدوجاً على `install.command` على macOS).*
 
-سيقوم `setup.sh` تلقائياً بـ:
-1. تثبيت `Bun` تلقائياً إذا لم يكن مثبتاً.
-2. تثبيت جميع المكتبات المطلوبة (`bun install`).
-3. فتح واجهة ويب محلية أنيقة على `http://127.0.0.1:4321` تضع فيها **توكن البوت** و**الـ ID الخاص بحسابك** (مع فحص فوري للتوكن).
-4. إنشاء ملف `.env`، وتفعيل خدمة `systemd --user` ليعمل البوت فوراً **وتلقائياً حتى بعد إعادة تشغيل الجهاز**.
+### 🪟 Windows (أمر واحد في PowerShell أو انقر `install.bat`):
+```powershell
+irm https://raw.githubusercontent.com/mostafaYasserDev/almoaledrashdan_bot/main/setup.ps1 | iex
+```
+*(أو نزّل ملف `install.bat` من الريبو واضغط عليه ضغطة مزدوجة).*
 
-### أو التشغيل اليدوي:
-1. `bun install`
-2. `cp .env.example .env` ثم املأ القيم المطلوبة (`TELEGRAM_BOT_TOKEN`, `ALLOWED_USERS`, `GROQ_API_KEY`).
-3. `bun start` (أو `bun run setup` لفتح واجهة الإعداد).
+---
+
+### 💡 ملاحظات سريعة:
+- **مفتاح Groq API (مجاني)**: يُستخدم لتفريغ الرسائل الصوتية، اقتراحات الردود، وذكاء الجروبات/الزوار. احصل عليه مجاناً من [console.groq.com/keys](https://console.groq.com/keys) وتقدر تفحصه مباشرة من واجهة الإعداد.
+- **التشغيل التلقائي عند إعادة تشغيل الجهاز**:
+  - **Linux**: عبر `systemd --user` (`opencode-telegram.service`).
+  - **macOS**: عبر `launchd` (`com.rashdan.bot.plist`).
+  - **Windows**: عبر مجلد `Startup` (`RashdanBot.vbs`).
+
+### 🐞 الإبلاغ عن مشكلة أو اقتراح:
+واجهت مشكلة أو عندك فكرة تطوير؟ تواصل مباشرة عبر البوت الأساسي للمطور:
+👉 **[t.me/almoaledrashdan_bot?start=feedback](https://t.me/almoaledrashdan_bot?start=feedback)**
 
 ---
 

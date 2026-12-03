@@ -34,15 +34,31 @@ function findCli(): string | null {
   const base = join(HOME, ".config/ai.opencode.desktop/cli");
   try {
     const dirs = readdirSync(base)
-      .map((d) => join(base, d, "opencode-cli"))
+      .map((d) => join(base, d, process.platform === "win32" ? "opencode-cli.exe" : "opencode-cli"))
       .filter((p) => existsSync(p))
       .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
     if (dirs.length) return dirs[0];
   } catch {}
-  for (const p of ["/usr/local/bin/opencode", join(HOME, ".local/bin/opencode"), "/opt/OpenCode/opencode"]) {
-    if (existsSync(p)) return p;
+  const candidates =
+    process.platform === "win32"
+      ? [
+          join(HOME, ".bun/bin/opencode.exe"),
+          join(HOME, ".opencode/bin/opencode.exe"),
+          join(process.env.APPDATA || "", "npm/opencode.cmd"),
+        ]
+      : [
+          join(HOME, ".opencode/bin/opencode"),
+          join(HOME, ".bun/bin/opencode"),
+          join(HOME, ".local/bin/opencode"),
+          "/usr/local/bin/opencode",
+          "/opt/homebrew/bin/opencode",
+          "/opt/OpenCode/opencode",
+        ];
+  for (const p of candidates) {
+    if (p && existsSync(p)) return p;
   }
-  return null;
+  const which = Bun.which("opencode");
+  return which || null;
 }
 
 export async function startService(): Promise<boolean> {

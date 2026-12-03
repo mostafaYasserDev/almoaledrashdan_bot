@@ -1,10 +1,10 @@
 import { readFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 
 export const HOME = homedir();
 export const APP_DIR = resolve(import.meta.dir, "..");
-export const TMP_DIR = "/tmp/opencode/telegram";
+export const TMP_DIR = join(tmpdir(), "opencode-telegram");
 
 function parseEnv(path: string): Record<string, string> {
   const out: Record<string, string> = {};

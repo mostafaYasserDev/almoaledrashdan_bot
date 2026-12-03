@@ -1,16 +1,41 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cd "$(dirname "$0")"
+REPO_URL="https://github.com/mostafaYasserDev/almoaledrashdan_bot.git"
+TARGET_DIR="${HOME}/almoaledrashdan_bot"
 
 echo "🤖 جاري تجهيز بيئة بوت المعلم رشدان..."
 
-export PATH="$HOME/.bun/bin:$PATH"
+export PATH="$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH"
+
+# If executed standalone (e.g. curl | bash), clone the repository first
+if [ ! -f "package.json" ] || ! grep -q '"opencode-telegram"' package.json 2>/dev/null; then
+  if ! command -v git >/dev/null 2>&1; then
+    echo "📦 Git غير مثبت — يرجى تثبيت Git أولاً ثم إعادة المحاولة."
+    exit 1
+  fi
+  if [ -d "$TARGET_DIR/.git" ]; then
+    echo "🔄 تحديث المستودع الموجود في $TARGET_DIR..."
+    git -C "$TARGET_DIR" pull --ff-only || true
+  else
+    echo "📥 جاري تنزيل المستودع إلى $TARGET_DIR..."
+    git clone "$REPO_URL" "$TARGET_DIR"
+  fi
+  cd "$TARGET_DIR"
+else
+  cd "$(dirname "$0")"
+fi
 
 if ! command -v bun >/dev/null 2>&1; then
   echo "📦 Bun غير مثبت — جاري تثبيته تلقائياً..."
   curl -fsSL https://bun.sh/install | bash
   export PATH="$HOME/.bun/bin:$PATH"
+fi
+
+if ! command -v opencode >/dev/null 2>&1; then
+  echo "🧠 OpenCode غير مثبت — جاري تثبيته تلقائياً..."
+  curl -fsSL https://opencode.ai/install | bash || bun install -g opencode-ai || true
+  export PATH="$HOME/.opencode/bin:$HOME/.bun/bin:$PATH"
 fi
 
 echo "📥 جاري تثبيت المكتبات..."
