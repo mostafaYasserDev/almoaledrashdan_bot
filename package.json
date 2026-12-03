@@ -6,6 +6,7 @@
   "scripts": {
     "start": "bun run src/index.ts",
     "dev": "bun --watch src/index.ts",
+    "setup": "bun run src/setup.ts",
     "test": "bun test",
     "typecheck": "bunx tsc --noEmit"
   },

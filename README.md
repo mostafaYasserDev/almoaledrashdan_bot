@@ -80,33 +80,25 @@ tests/                     # اختبارات الوحدة (bun test)
 
 ---
 
-## 🚀 التثبيت والتشغيل
+## 🚀 التثبيت والتشغيل بأمر واحد (للمبتدئين والمحترفين)
 
-1. **تثبيت الحزم** (يتطلب [Bun](https://bun.sh)):
-   ```bash
-   bun install
-   ```
+نزّل المشروع وشغّل `./setup.sh` فقط:
+```bash
+git clone https://github.com/mostafaYasserDev/almoaledrashdan_bot.git
+cd almoaledrashdan_bot
+./setup.sh
+```
 
-2. **إعداد ملف `.env`**:
-   ```bash
-   cp .env.example .env
-   ```
-   ثم املأ القيم المطلوبة:
-   - `TELEGRAM_BOT_TOKEN`: توكن البوت من `@BotFather`
-   - `ALLOWED_USERS`: معرّف حسابك في تليجرام (أرقام مفصولة بفاصلة)
-   - `GROQ_API_KEY`: مفتاح Groq لتفريغ الصوت واقتراحات الردود وذكاء الجروبات/الزوار
-   - `WORKDIR`, `DEFAULT_MODEL`, `DEFAULT_AGENT`: إعدادات OpenCode الافتراضية
+سيقوم `setup.sh` تلقائياً بـ:
+1. تثبيت `Bun` تلقائياً إذا لم يكن مثبتاً.
+2. تثبيت جميع المكتبات المطلوبة (`bun install`).
+3. فتح واجهة ويب محلية أنيقة على `http://127.0.0.1:4321` تضع فيها **توكن البوت** و**الـ ID الخاص بحسابك** (مع فحص فوري للتوكن).
+4. إنشاء ملف `.env`، وتفعيل خدمة `systemd --user` ليعمل البوت فوراً **وتلقائياً حتى بعد إعادة تشغيل الجهاز**.
 
-3. **التشغيل المباشر**:
-   ```bash
-   bun start
-   ```
-
-4. **التشغيل كخدمة خلفية (`systemd --user`)**:
-   ```bash
-   systemctl --user enable --now opencode-telegram.service
-   systemctl --user status opencode-telegram.service
-   ```
+### أو التشغيل اليدوي:
+1. `bun install`
+2. `cp .env.example .env` ثم املأ القيم المطلوبة (`TELEGRAM_BOT_TOKEN`, `ALLOWED_USERS`, `GROQ_API_KEY`).
+3. `bun start` (أو `bun run setup` لفتح واجهة الإعداد).
 
 ---
 
