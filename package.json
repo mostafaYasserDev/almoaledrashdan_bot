@@ -1,0 +1,19 @@
+{
+  "name": "opencode-telegram",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "dev": "bun --watch src/index.ts",
+    "test": "bun test",
+    "typecheck": "bunx tsc --noEmit"
+  },
+  "dependencies": {
+    "grammy": "^1.48.0",
+    "msedge-tts": "^2.1.1"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5"
+  }
+}

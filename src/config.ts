@@ -1,0 +1,57 @@
+import { readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { homedir } from "node:os";
+
+export const HOME = homedir();
+export const APP_DIR = join(HOME, "opencode-telegram");
+export const TMP_DIR = "/tmp/opencode/telegram";
+
+function parseEnv(path: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!existsSync(path)) return out;
+  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (!m) continue;
+    let v = m[2].trim();
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+      v = v.slice(1, -1);
+    }
+    out[m[1]] = v;
+  }
+  return out;
+}
+
+const env = parseEnv(join(APP_DIR, ".env"));
+const csv = (s?: string) => (s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+
+const DEFAULT_MODELS = [
+  "opencode/deepseek-v4.1-flash-free",
+  "opencode/hy4-flash-free",
+  "opencode/seaglass-alpha-free",
+  "opencode/nemotron-3.5-lightning-free",
+  "google/gemini-flash-lite-latest",
+  "google/gemini-4-hydrogen",
+  "ollama/qwen2.5-coder:3b",
+];
+
+const DEFAULT_AGENTS = ["rashdan", "build", "plan", "general", "explore"];
+
+const isTest = process.env.NODE_ENV === "test" || process.argv.some((a) => a.endsWith(".test.ts"));
+export const DB_PATH = process.env.DB_PATH || env.DB_PATH || (isTest ? ":memory:" : join(APP_DIR, "state.db"));
+
+export const CFG = {
+  token: env.TELEGRAM_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || "",
+  allowed: csv(env.ALLOWED_USERS || process.env.ALLOWED_USERS).map(Number).filter(Boolean),
+  workdir: env.WORKDIR || HOME,
+  defaultModel: env.DEFAULT_MODEL || "opencode/deepseek-v4.1-flash-free",
+  defaultAgent: env.DEFAULT_AGENT || "rashdan",
+  agents: csv(env.AGENTS).length ? csv(env.AGENTS) : DEFAULT_AGENTS,
+  groqKey: env.GROQ_API_KEY || "",
+  models: csv(env.MODELS).length ? csv(env.MODELS) : DEFAULT_MODELS,
+  fallbacks: csv(env.FALLBACKS).length
+    ? csv(env.FALLBACKS)
+    : DEFAULT_MODELS.slice(1),
+  serviceState:
+    env.OPENCODE_SERVICE_STATE || join(HOME, ".local/state/opencode/service.json"),
+  cli: env.OPENCODE_CLI || "",
+};

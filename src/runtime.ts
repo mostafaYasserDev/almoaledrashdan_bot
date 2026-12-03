@@ -1,0 +1,141 @@
+import type { Bot } from "grammy";
+import { CFG } from "./config";
+import { esc, truncate } from "./format";
+import * as oc from "./oc";
+import * as state from "./state";
+import { synthesizeArabicVoice } from "./tts";
+import { Turn } from "./turn";
+
+export const activeTurns = new Map<string, Turn>();
+export const queues = new Map<number, { text: string; files: string[] }[]>();
+export const sessionChatCache = new Map<string, string>();
+export const permIndex = new Map<string, { sessionID: string; requestID: string; createdAt: number }>();
+export const notifiedJobs = new Set<string>();
+export const fallbackTried = new Map<string, string[]>();
+export const injectedSessions = new Set<string>();
+
+const chatLocks = new Map<number, Promise<void>>();
+
+/** Serialize per-chat state mutations (runPrompt, /new, /dir, /sessions) to prevent races. */
+export async function withChatLock<T>(chatId: number, fn: () => Promise<T>): Promise<T> {
+  const prev = chatLocks.get(chatId) ?? Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>((r) => {
+    release = r;
+  });
+  chatLocks.set(chatId, prev.then(() => next));
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (chatLocks.get(chatId) === next) chatLocks.delete(chatId);
+  }
+}
+
+export function chatForSession(sessionId: string): string | null {
+  const hit = sessionChatCache.get(sessionId);
+  if (hit) return hit;
+  const c = state.chatForSession(sessionId);
+  if (c) {
+    if (sessionChatCache.size > 500) sessionChatCache.clear();
+    sessionChatCache.set(sessionId, c);
+  }
+  return c;
+}
+
+export async function ensureSession(chatId: number) {
+  const row = state.getChat(chatId);
+  const model = row?.model || CFG.defaultModel;
+  const agent = row?.agent || CFG.defaultAgent;
+  const workdir = row?.workdir || CFG.workdir;
+  if (row?.session_id) {
+    try {
+      const s = await oc.getSession(row.session_id);
+      if (s?.id) {
+        sessionChatCache.set(s.id, String(chatId));
+        return { sessionId: s.id, model, agent, workdir, isNew: false };
+      }
+    } catch {}
+  }
+  const s = await oc.createSession({ directory: workdir, model, agent, title: `تليجرام ${chatId}` });
+  sessionChatCache.set(s.id, String(chatId));
+  state.upsertChat(chatId, { session_id: s.id, model, agent, workdir });
+  return { sessionId: s.id, model, agent, workdir, isNew: true };
+}
+
+export async function drainQueue(bot: Bot, chatId: number) {
+  const q = queues.get(chatId);
+  if (!q?.length) return;
+  const row = state.getChat(chatId);
+  const sid = row?.session_id;
+  if (sid && activeTurns.has(sid)) return;
+  const item = q.shift()!;
+  if (!q.length) queues.delete(chatId);
+  await runPrompt(bot, chatId, item.text, item.files);
+}
+
+export async function runPrompt(
+  bot: Bot,
+  chatId: number,
+  text: string,
+  files: string[] = [],
+  opts?: { transcript?: string }
+) {
+  return withChatLock(chatId, async () => {
+    let sessionId: string;
+    try {
+      ({ sessionId } = await ensureSession(chatId));
+    } catch (e: any) {
+      await bot.api.sendMessage(chatId, `⚠️ مقدرتش أجهّز الجلسة: ${e.message}`).catch(() => {});
+      return;
+    }
+
+    if (activeTurns.has(sessionId)) {
+      const q = queues.get(chatId) ?? [];
+      q.push({ text, files });
+      queues.set(chatId, q);
+      await bot.api
+        .sendMessage(chatId, `⏳ حاضر يا ريس، حطيته في الطابور (رقم ${q.length}) وهنفذه أول ما أخلص اللي في إيدي.`)
+        .catch(() => {});
+      return;
+    }
+
+    let promptToSend = text;
+    if (!injectedSessions.has(sessionId)) {
+      injectedSessions.add(sessionId);
+      const mems = state.listMemories(chatId);
+      if (mems.length) {
+        const lines = mems.map((m) => `- ${m.content}`).join("\n");
+        promptToSend = `[ذاكرة دائمة عن المستخدم — التزم بها عند الحاجة:\n${lines}]\n\n${text}`;
+      }
+    }
+
+    state.upsertChat(chatId, { last_prompt: text });
+    console.log("prompt", chatId, sessionId, JSON.stringify(text.slice(0, 80)));
+    const turn = new Turn(bot.api, chatId, sessionId);
+    if (opts?.transcript) {
+      turn.prefixHtml = `<blockquote expandable>🎤 ${esc(truncate(opts.transcript, 500))}</blockquote>`;
+    }
+    activeTurns.set(sessionId, turn);
+    turn.onFinish = (finalText) => {
+      activeTurns.delete(sessionId);
+      fallbackTried.delete(sessionId);
+      const row = state.getChat(chatId);
+      if (row?.voice_mode && finalText && finalText.trim()) {
+        void synthesizeArabicVoice(finalText)
+          .then((voice) => {
+            if (voice) return bot.api.sendAudio(chatId, voice, { title: "المعلم رشدان" });
+          })
+          .catch((e) => console.error("TTS failed:", e));
+      }
+      void drainQueue(bot, chatId);
+    };
+    await turn.start();
+    try {
+      await oc.sendPrompt(sessionId, promptToSend, files);
+    } catch (e: any) {
+      await turn.fail(`مقدرتش أبعت الطلب: ${truncate(e.message ?? String(e), 200)}`);
+    }
+  });
+}
