@@ -40,5 +40,5 @@ export async function synthesizeArabicVoice(mdText: string): Promise<InputFile |
   });
   const buf = Buffer.concat(chunks);
   if (!buf.length) return null;
-  return new InputFile(buf, "rashdan.mp3");
+  return new InputFile(buf, "reply.mp3");
 }

@@ -328,7 +328,7 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
         if (parts) lines.push(`## ${role}\n\n${parts}\n`);
       }
       const buf = Buffer.from(lines.join("\n---\n\n"), "utf8");
-      await ctx.replyWithDocument(new InputFile(buf, `rashdan-${row.session_id.slice(0, 10)}.md`));
+      await ctx.replyWithDocument(new InputFile(buf, `chat-${row.session_id.slice(0, 10)}.md`));
     } catch (e: any) {
       await ctx.reply(`⚠️ تعذّر التصدير: ${e.message}`);
     }
@@ -459,7 +459,7 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
 
   bot.command("exit", async (ctx) => {
     const exited = await exitLiveChat(bot, ctx.chat.id);
-    if (!exited) return void (await ctx.reply("أنت بالفعل في شات المعلم رشدان."));
+    if (!exited) return void (await ctx.reply(`أنت بالفعل في شات ${getBotName()}.`));
   });
 
   // ─────────────────────────────── callbacks ───────────────────────────────
@@ -615,7 +615,7 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
           if (parts) lines.push(`## ${role}\n\n${parts}\n`);
         }
         return void (await ctx.replyWithDocument(
-          new InputFile(Buffer.from(lines.join("\n---\n\n"), "utf8"), `rashdan-${row.session_id.slice(0, 10)}.md`)
+          new InputFile(Buffer.from(lines.join("\n---\n\n"), "utf8"), `chat-${row.session_id.slice(0, 10)}.md`)
         ));
       }
     }

@@ -4,7 +4,7 @@ set -euo pipefail
 REPO_URL="https://github.com/mostafaYasserDev/almoaledrashdan_bot.git"
 TARGET_DIR="${HOME}/almoaledrashdan_bot"
 
-echo "🤖 جاري تجهيز بيئة بوت المعلم رشدان..."
+echo "🤖 جاري تجهيز بيئة بوت تليجرام الشخصي (OpenCode)..."
 
 export PATH="$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 

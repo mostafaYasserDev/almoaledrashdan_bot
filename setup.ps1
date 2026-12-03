@@ -1,9 +1,9 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 $RepoUrl = "https://github.com/mostafaYasserDev/almoaledrashdan_bot.git"
 $TargetDir = Join-Path $env:USERPROFILE "almoaledrashdan_bot"
 
-Write-Host "جاري تجهيز بيئة بوت المعلم رشدان على ويندوز..." -ForegroundColor Cyan
+Write-Host "جاري تجهيز بيئة بوت تليجرام الشخصي (OpenCode) على ويندوز..." -ForegroundColor Cyan
 
 # Ensure we are inside the repo or clone it
 if (-not (Test-Path "package.json") -or -not ((Get-Content "package.json" -Raw) -match "opencode-telegram")) {
