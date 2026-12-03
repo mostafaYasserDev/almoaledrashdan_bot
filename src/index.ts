@@ -129,7 +129,7 @@ if (TEST_SECRET) {
 
 // ─────────────────────────────── startup & shutdown ───────────────────────────────
 
-const ARABIC_COMMANDS = [
+const PRIVATE_COMMANDS = [
   { command: "menu", description: "لوحة التحكم الشاملة" },
   { command: "new", description: "جلسة جديدة" },
   { command: "files", description: "متصفح الملفات" },
@@ -138,15 +138,29 @@ const ARABIC_COMMANDS = [
   { command: "help", description: "المساعدة" },
 ];
 
+const GROUP_COMMANDS = [
+  { command: "mod", description: "لوحة الإشراف السريعة (بالرد على رسالة)" },
+  { command: "rules", description: "عرض قوانين الجروب" },
+  { command: "summary", description: "تلخيص آخر النقاشات" },
+  { command: "manage", description: "ضبط إعدادات الجروب في الخاص" },
+];
+
 async function syncCommands() {
-  const scopes = [{ type: "default" as const }, { type: "all_private_chats" as const }];
+  const scopes = [
+    { type: "default" as const },
+    { type: "all_private_chats" as const },
+    { type: "all_group_chats" as const },
+    { type: "all_chat_administrators" as const },
+  ];
   for (const scope of scopes) {
     for (const language_code of [undefined, "en", "ar"] as const) {
       await bot.api.deleteMyCommands({ scope, language_code }).catch(() => {});
     }
   }
-  await bot.api.setMyCommands(ARABIC_COMMANDS);
-  await bot.api.setMyCommands(ARABIC_COMMANDS, { language_code: "ar" });
+  await bot.api.setMyCommands(PRIVATE_COMMANDS, { scope: { type: "all_private_chats" } });
+  await bot.api.setMyCommands(PRIVATE_COMMANDS, { scope: { type: "all_private_chats" }, language_code: "ar" });
+  await bot.api.setMyCommands(GROUP_COMMANDS, { scope: { type: "all_group_chats" } });
+  await bot.api.setMyCommands(GROUP_COMMANDS, { scope: { type: "all_group_chats" }, language_code: "ar" });
 }
 
 async function main() {

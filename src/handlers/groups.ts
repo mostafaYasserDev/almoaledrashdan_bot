@@ -226,6 +226,92 @@ export function registerGroups(bot: Bot) {
     return ok;
   }
 
+  async function sendModPanel(ctx: Context) {
+    if (!(await requireAdmin(ctx))) return;
+    const replyMsg = ctx.message?.reply_to_message;
+    const target = replyMsg?.from;
+    if (!target || !replyMsg) {
+      return void (await ctx.reply("اعمل Reply على رسالة العضو واكتب <code>/mod</code> أو <code>إشراف</code>.", {
+        parse_mode: "HTML",
+      }));
+    }
+    const chatId = ctx.chat!.id;
+    const msgId = replyMsg.message_id;
+    const kb = new InlineKeyboard()
+      .text("⚠️ تحذير", `gmod:warn:${chatId}:${target.id}:${msgId}`)
+      .text("🔇 كتم ساعة", `gmod:mute:${chatId}:${target.id}:${msgId}`)
+      .row()
+      .text("🔊 فك كتم", `gmod:unmute:${chatId}:${target.id}:${msgId}`)
+      .text("👢 طرد", `gmod:kick:${chatId}:${target.id}:${msgId}`)
+      .row()
+      .text("🚫 حظر", `gmod:ban:${chatId}:${target.id}:${msgId}`)
+      .text("🧹 حذف من هنا", `gmod:purge:${chatId}:${target.id}:${msgId}`)
+      .row()
+      .text("✖️ إغلاق", `gmod:close:${chatId}:0:0`);
+    await ctx.reply(`🛡️ <b>إجراء إشرافي على ${esc(target.first_name)}:</b>`, {
+      parse_mode: "HTML",
+      reply_markup: kb,
+    });
+  }
+
+  grp.command("mod", sendModPanel);
+
+  bot.callbackQuery(/^gmod:(warn|mute|unmute|kick|ban|purge|close):(-?\d+):(\d+):(\d+)$/, async (ctx) => {
+    const [, act, cidStr, uidStr, midStr] = ctx.match;
+    const chatId = Number(cidStr);
+    const targetId = Number(uidStr);
+    const msgId = Number(midStr);
+    if (!(await isChatAdmin(bot, chatId, ctx.from.id))) {
+      return void (await ctx.answerCallbackQuery("⚠️ للمشرفين فقط"));
+    }
+    if (act === "close") {
+      await ctx.answerCallbackQuery();
+      await ctx.deleteMessage().catch(() => {});
+      return;
+    }
+    try {
+      if (act === "warn") {
+        const max = state.getManagedChat(chatId)?.settings.maxWarns ?? 3;
+        const count = state.addWarn(chatId, targetId);
+        if (count >= max) {
+          state.resetWarns(chatId, targetId);
+          await ctx.api.restrictChatMember(chatId, targetId, { can_send_messages: false }, { until_date: Math.floor(Date.now() / 1000) + 3600 });
+          await ctx.editMessageText(`⛔ وصل لـ ${count}/${max} تحذيرات — تم كتمه ساعة.`);
+        } else {
+          await ctx.editMessageText(`⚠️ تم توجيه تحذير (${count}/${max}).`);
+        }
+      } else if (act === "mute") {
+        await ctx.api.restrictChatMember(chatId, targetId, { can_send_messages: false }, { until_date: Math.floor(Date.now() / 1000) + 3600 });
+        await ctx.editMessageText("🔇 تم كتم العضو لمدة ساعة.");
+      } else if (act === "unmute") {
+        await ctx.api.restrictChatMember(chatId, targetId, {
+          can_send_messages: true,
+          can_send_audios: true,
+          can_send_documents: true,
+          can_send_photos: true,
+          can_send_videos: true,
+          can_send_other_messages: true,
+        });
+        await ctx.editMessageText("🔊 تم فك الكتم عن العضو.");
+      } else if (act === "kick") {
+        await ctx.api.banChatMember(chatId, targetId);
+        await ctx.api.unbanChatMember(chatId, targetId);
+        await ctx.editMessageText("👢 تم طرد العضو من الجروب.");
+      } else if (act === "ban") {
+        await ctx.api.banChatMember(chatId, targetId);
+        await ctx.editMessageText("🚫 تم حظر العضو من الجروب.");
+      } else if (act === "purge") {
+        const panelMsgId = ctx.callbackQuery.message?.message_id ?? msgId;
+        const ids: number[] = [];
+        for (let id = msgId; id <= panelMsgId && ids.length < 100; id++) ids.push(id);
+        await ctx.api.deleteMessages(chatId, ids).catch(() => {});
+      }
+      await ctx.answerCallbackQuery("✅ تم التنفيذ");
+    } catch {
+      await ctx.answerCallbackQuery("⚠️ تأكد من صلاحيات البوت كمشرف");
+    }
+  });
+
   grp.command("ban", async (ctx) => {
     if (!(await requireAdmin(ctx))) return;
     const target = ctx.message?.reply_to_message?.from;
@@ -437,6 +523,10 @@ export function registerGroups(bot: Bot) {
 
     const text = (msg.text || msg.caption || "").trim();
     if (!text) return;
+    if (text === "إشراف" && msg.reply_to_message && (await isChatAdmin(bot, ctx.chat.id, uid))) {
+      await sendModPanel(ctx);
+      return;
+    }
     recordGroupMsg(ctx.chat.id, msg.from.first_name, text);
 
     // Keyword auto-filters
