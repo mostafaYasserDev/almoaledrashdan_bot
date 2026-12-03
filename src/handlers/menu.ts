@@ -21,9 +21,15 @@ function mainMenuView() {
   };
 }
 
+function voiceModeLabel(mode?: number | null): string {
+  if (mode === 2) return "🔊 الصوت: دائماً";
+  if (mode === 0) return "🔇 الصوت: مغلق";
+  return "🎙️ الصوت: تلقائي";
+}
+
 function aiMenuView(chatId: number) {
   const row = state.getChat(chatId);
-  const voiceLabel = row?.voice_mode ? "🔊 الصوت: مفعّل" : "🔇 الصوت: مغلق";
+  const voiceLabel = voiceModeLabel(row?.voice_mode ?? 1);
   const tMode = state.getTranscriptMode(chatId);
   const tLabel =
     tMode === "folded" ? "📝 التفريغ: مطوي" : tMode === "silent" ? "📝 التفريغ: صامت" : "📝 التفريغ: ظاهر";
@@ -35,9 +41,11 @@ function aiMenuView(chatId: number) {
     .text(voiceLabel, "act:voice")
     .row()
     .text(tLabel, "act:transcript_mode")
-    .text("📤 تصدير المحادثة", "act:export")
+    .text("🎙️ محادثة Live", "act:livevoice")
     .row()
+    .text("📤 تصدير المحادثة", "act:export")
     .text("🆕 جلسة جديدة", "act:new")
+    .row()
     .text("🔙 رجوع", "menu:main");
   return {
     text: `<b>🤖 الذكاء والموديلات</b>\nالموديل: <code>${esc(row?.model || CFG.defaultModel)}</code>\nالوكيل: <code>${esc(row?.agent || CFG.defaultAgent)}</code>`,
@@ -55,8 +63,9 @@ function sysMenuView(chatId: number) {
     .text("📝 تعديلات Git", "act:diff")
     .row()
     .text("⚙️ المهام الخلفية", "act:jobs")
-    .text("🔄 إعادة تشغيل البوت", "act:restart")
+    .text("⬇️ تحديث البوت", "act:check_update")
     .row()
+    .text("🔄 إعادة تشغيل البوت", "act:restart")
     .text("🔙 رجوع", "menu:main");
   return {
     text: `<b>📂 الملفات والنظام</b>\nمجلد العمل: <code>${esc(row?.workdir || CFG.workdir)}</code>`,
@@ -177,11 +186,18 @@ export function registerMenu(bot: Bot, onRestart?: () => void) {
 
   bot.callbackQuery("act:voice", async (ctx) => {
     const row = state.getChat(ctx.chat!.id);
-    const next = row?.voice_mode ? 0 : 1;
+    const cur = row?.voice_mode ?? 1;
+    const next = cur === 1 ? 2 : cur === 2 ? 0 : 1;
     state.upsertChat(ctx.chat!.id, { voice_mode: next });
     const v = aiMenuView(ctx.chat!.id);
     await ctx.editMessageText(v.text, { parse_mode: "HTML", reply_markup: v.reply_markup }).catch(() => {});
-    await ctx.answerCallbackQuery(next ? "🔊 تم تفعيل الصوت" : "🔇 تم إغلاق الصوت");
+    const msg =
+      next === 2
+        ? "🔊 الصوت: دائماً (يرد بصوت على كل رسالة)"
+        : next === 1
+          ? "🎙️ الصوت: تلقائي (يرد بريكورد على الفويس)"
+          : "🔇 تم إغلاق الرد الصوتي";
+    await ctx.answerCallbackQuery(msg);
   });
 
   bot.callbackQuery("act:transcript_mode", async (ctx) => {

@@ -1,7 +1,21 @@
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 import { InputFile } from "grammy";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { CFG, HOME, TMP_DIR } from "./config";
 
-const VOICE = "ar-EG-ShakirNeural";
+const EDGE_VOICE = "ar-EG-ShakirNeural";
+const GROQ_TTS_URL = "https://api.groq.com/openai/v1/audio/speech";
+const GROQ_TTS_MODEL = "canopylabs/orpheus-arabic-saudi";
+export const GROQ_ARABIC_VOICES = ["abdullah", "fahad", "sultan", "lulwa", "noura", "aisha"] as const;
+
+export type SpeechResult = {
+  file: InputFile;
+  isVoiceNote: boolean;
+  mimeType: string;
+  buffer: Buffer;
+  engine: "groq-orpheus" | "edge-tts";
+};
 
 /** Strip markdown/code blocks so TTS reads clean natural prose. */
 export function prepareSpeechText(md: string, maxChars = 700): string {
@@ -18,12 +32,100 @@ export function prepareSpeechText(md: string, maxChars = 700): string {
   return text;
 }
 
-export async function synthesizeArabicVoice(mdText: string): Promise<InputFile | null> {
-  const clean = prepareSpeechText(mdText);
-  if (!clean) return null;
+/** Split text into <= maxChunkChars segments at sentence/word boundaries (for Groq Orpheus 200-char limit). */
+export function splitSpeechChunks(text: string, maxChunkChars = 185): string[] {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  if (clean.length <= maxChunkChars) return [clean];
 
+  const sentences = clean.split(/(?<=[.!?؟،؛\n])\s+/);
+  const chunks: string[] = [];
+  let current = "";
+
+  const pushWordWrapped = (segment: string) => {
+    for (const word of segment.split(/\s+/)) {
+      if (!word) continue;
+      if (word.length > maxChunkChars) {
+        if (current) {
+          chunks.push(current);
+          current = "";
+        }
+        for (let i = 0; i < word.length; i += maxChunkChars) {
+          chunks.push(word.slice(i, i + maxChunkChars));
+        }
+        continue;
+      }
+      const next = current ? `${current} ${word}` : word;
+      if (next.length <= maxChunkChars) {
+        current = next;
+      } else {
+        if (current) chunks.push(current);
+        current = word;
+      }
+    }
+  };
+
+  for (const s of sentences) {
+    if (!s.trim()) continue;
+    const candidate = current ? `${current} ${s}` : s;
+    if (candidate.length <= maxChunkChars) {
+      current = candidate;
+    } else if (s.length <= maxChunkChars) {
+      if (current) chunks.push(current);
+      current = s;
+    } else {
+      pushWordWrapped(s);
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+export function resolveFfmpeg(): string | null {
+  const candidates = [
+    Bun.which("ffmpeg"),
+    join(HOME, ".local", "bin", "ffmpeg"),
+    "/usr/bin/ffmpeg",
+    "/usr/local/bin/ffmpeg",
+    "/opt/homebrew/bin/ffmpeg",
+  ];
+  for (const p of candidates) {
+    if (p && existsSync(p)) return p;
+  }
+  return null;
+}
+
+async function synthesizeGroqChunks(chunks: string[], voice = CFG.ttsVoice || "abdullah"): Promise<Buffer[]> {
+  if (!CFG.groqKey) throw new Error("GROQ_API_KEY not configured");
+  const out: Buffer[] = [];
+  for (const chunk of chunks) {
+    const res = await fetch(GROQ_TTS_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${CFG.groqKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: GROQ_TTS_MODEL,
+        voice,
+        input: chunk,
+        response_format: "wav",
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`Groq TTS ${res.status}: ${errText.slice(0, 200)}`);
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length) out.push(buf);
+  }
+  return out;
+}
+
+async function synthesizeEdgeMp3(clean: string): Promise<Buffer> {
   const tts = new MsEdgeTTS();
-  await tts.setMetadata(VOICE, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+  await tts.setMetadata(EDGE_VOICE, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
   const { audioStream } = tts.toStream(clean);
   const chunks: Buffer[] = [];
   await new Promise<void>((resolve, reject) => {
@@ -38,7 +140,126 @@ export async function synthesizeArabicVoice(mdText: string): Promise<InputFile |
       reject(err);
     });
   });
-  const buf = Buffer.concat(chunks);
-  if (!buf.length) return null;
-  return new InputFile(buf, "reply.mp3");
+  return Buffer.concat(chunks);
+}
+
+async function transcodeToOggOpus(ffmpegPath: string, buffers: Buffer[], inputExt: "wav" | "mp3"): Promise<Buffer> {
+  const jobDir = join(TMP_DIR, `tts-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+  mkdirSync(jobDir, { recursive: true });
+  try {
+    const outPath = join(jobDir, "reply.ogg");
+    let args: string[];
+    if (buffers.length === 1) {
+      const inPath = join(jobDir, `in0.${inputExt}`);
+      writeFileSync(inPath, buffers[0]);
+      args = [ffmpegPath, "-y", "-i", inPath, "-c:a", "libopus", "-b:a", "32k", "-vbr", "on", "-ac", "1", "-ar", "24000", outPath];
+    } else {
+      const listLines: string[] = [];
+      for (let i = 0; i < buffers.length; i++) {
+        const p = join(jobDir, `in${i}.${inputExt}`);
+        writeFileSync(p, buffers[i]);
+        listLines.push(`file '${p.replace(/'/g, "'\\''")}'`);
+      }
+      const listPath = join(jobDir, "list.txt");
+      writeFileSync(listPath, listLines.join("\n"));
+      args = [
+        ffmpegPath,
+        "-y",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        listPath,
+        "-c:a",
+        "libopus",
+        "-b:a",
+        "32k",
+        "-vbr",
+        "on",
+        "-ac",
+        "1",
+        "-ar",
+        "24000",
+        outPath,
+      ];
+    }
+    const proc = Bun.spawn(args, { stdout: "ignore", stderr: "pipe" });
+    const exit = await proc.exited;
+    if (exit !== 0) {
+      const err = await new Response(proc.stderr).text();
+      throw new Error(`ffmpeg failed (${exit}): ${err.slice(0, 200)}`);
+    }
+    return readFileSync(outPath);
+  } finally {
+    rmSync(jobDir, { recursive: true, force: true });
+  }
+}
+
+/** Synthesize natural Arabic speech (prefers Groq Orpheus Arabic -> OGG/Opus voice note, with Edge TTS fallback). */
+export async function synthesizeSpeechResult(mdText: string, voice = CFG.ttsVoice || "abdullah"): Promise<SpeechResult | null> {
+  const clean = prepareSpeechText(mdText);
+  if (!clean) return null;
+
+  const ffmpeg = resolveFfmpeg();
+
+  if (CFG.groqKey) {
+    try {
+      const chunks = splitSpeechChunks(clean, 185);
+      const wavs = await synthesizeGroqChunks(chunks, voice);
+      if (wavs.length) {
+        if (ffmpeg) {
+          const ogg = await transcodeToOggOpus(ffmpeg, wavs, "wav");
+          return {
+            file: new InputFile(ogg, "reply.ogg"),
+            isVoiceNote: true,
+            mimeType: "audio/ogg",
+            buffer: ogg,
+            engine: "groq-orpheus",
+          };
+        }
+        // Without ffmpeg, send the first chunk or fallback if multiple chunks can't be concatenated cleanly
+        if (wavs.length === 1) {
+          return {
+            file: new InputFile(wavs[0], "reply.wav"),
+            isVoiceNote: false,
+            mimeType: "audio/wav",
+            buffer: wavs[0],
+            engine: "groq-orpheus",
+          };
+        }
+      }
+    } catch (e) {
+      console.error("Groq Orpheus TTS failed, falling back to Edge TTS:", e);
+    }
+  }
+
+  const mp3 = await synthesizeEdgeMp3(clean);
+  if (!mp3.length) return null;
+  if (ffmpeg) {
+    try {
+      const ogg = await transcodeToOggOpus(ffmpeg, [mp3], "mp3");
+      return {
+        file: new InputFile(ogg, "reply.ogg"),
+        isVoiceNote: true,
+        mimeType: "audio/ogg",
+        buffer: ogg,
+        engine: "edge-tts",
+      };
+    } catch {
+      // Fallback to MP3 audio if transcode fails
+    }
+  }
+  return {
+    file: new InputFile(mp3, "reply.mp3"),
+    isVoiceNote: false,
+    mimeType: "audio/mpeg",
+    buffer: mp3,
+    engine: "edge-tts",
+  };
+}
+
+export async function synthesizeArabicVoice(mdText: string): Promise<InputFile | null> {
+  const res = await synthesizeSpeechResult(mdText);
+  return res?.file ?? null;
 }

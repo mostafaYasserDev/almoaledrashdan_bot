@@ -41,6 +41,15 @@ fi
 echo "📥 جاري تثبيت المكتبات..."
 bun install
 
+if ! command -v ffmpeg >/dev/null 2>&1; then
+  echo "🎙️ تثبيت ffmpeg لتحسين ريكوردات تليجرام الصوتية..."
+  if command -v apt-get >/dev/null 2>&1; then
+    sudo apt-get update -qq && sudo apt-get install -y ffmpeg >/dev/null 2>&1 || true
+  elif command -v brew >/dev/null 2>&1; then
+    brew install ffmpeg >/dev/null 2>&1 || true
+  fi
+fi
+
 URL="http://127.0.0.1:${SETUP_PORT:-4321}"
 (
   sleep 1.2

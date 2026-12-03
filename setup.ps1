@@ -42,6 +42,11 @@ if (-not (Get-Command opencode -ErrorAction SilentlyContinue)) {
 Write-Host "جاري تثبيت المكتبات..." -ForegroundColor Cyan
 bun install
 
+if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+  Write-Host "جاري محاولة تثبيت ffmpeg لريكوردات تليجرام..." -ForegroundColor Yellow
+  try { winget install --id Gyan.FFmpeg -e --source winget --accept-package-agreements --accept-source-agreements } catch {}
+}
+
 $port = if ($env:SETUP_PORT) { $env:SETUP_PORT } else { "4321" }
 Start-Process "http://127.0.0.1:$port"
 

@@ -3,7 +3,7 @@ import { CFG, getBotName } from "./config";
 import { esc, truncate } from "./format";
 import * as oc from "./oc";
 import * as state from "./state";
-import { synthesizeArabicVoice } from "./tts";
+import { synthesizeSpeechResult } from "./tts";
 import { Turn } from "./turn";
 
 export const activeTurns = new Map<string, Turn>();
@@ -80,7 +80,7 @@ export async function runPrompt(
   chatId: number,
   text: string,
   files: string[] = [],
-  opts?: { transcript?: string }
+  opts?: { transcript?: string; isVoiceInput?: boolean }
 ) {
   return withChatLock(chatId, async () => {
     let sessionId: string;
@@ -101,14 +101,23 @@ export async function runPrompt(
       return;
     }
 
+    const chatRow = state.getChat(chatId);
+    const vMode = chatRow?.voice_mode ?? 1;
+    const wantsVoice = vMode === 2 || (vMode === 1 && Boolean(opts?.isVoiceInput));
+
     let promptToSend = text;
     if (!injectedSessions.has(sessionId)) {
       injectedSessions.add(sessionId);
       const mems = state.listMemories(chatId);
-      if (mems.length) {
-        const lines = mems.map((m) => `- ${m.content}`).join("\n");
-        promptToSend = `[ذاكرة دائمة عن المستخدم — التزم بها عند الحاجة:\n${lines}]\n\n${text}`;
-      }
+      const voiceHint =
+        "[ملاحظة نظام: البوت يدعم استقبال الفويسات وإرسال ردود صوتية (ريكوردات) تلقائياً للمستخدم. لا تقل أبداً أنك لا تستطيع إرسال ريكوردات أو التواصل صوتياً.]";
+      const memBlock = mems.length
+        ? `[ذاكرة دائمة عن المستخدم — التزم بها عند الحاجة:\n${mems.map((m) => `- ${m.content}`).join("\n")}]`
+        : "";
+      promptToSend = [voiceHint, memBlock, text].filter(Boolean).join("\n\n");
+    }
+    if (wantsVoice) {
+      promptToSend = `[ملاحظة: سيتم إرسال ردك كرسالة صوتية (ريكورد) — اجعل الأسلوب طبيعياً ومختصراً ومناسباً للاستماع دون جداول معقدة.]\n\n${promptToSend}`;
     }
 
     state.upsertChat(chatId, { last_prompt: text });
@@ -122,10 +131,14 @@ export async function runPrompt(
       activeTurns.delete(sessionId);
       fallbackTried.delete(sessionId);
       const row = state.getChat(chatId);
-      if (row?.voice_mode && finalText && finalText.trim()) {
-        void synthesizeArabicVoice(finalText)
-          .then((voice) => {
-            if (voice) return bot.api.sendAudio(chatId, voice, { title: getBotName() });
+      const curMode = row?.voice_mode ?? 1;
+      const shouldSpeak = curMode === 2 || (curMode === 1 && Boolean(opts?.isVoiceInput));
+      if (shouldSpeak && finalText && finalText.trim()) {
+        void synthesizeSpeechResult(finalText)
+          .then(async (voice) => {
+            if (!voice) return;
+            if (voice.isVoiceNote) await bot.api.sendVoice(chatId, voice.file);
+            else await bot.api.sendAudio(chatId, voice.file, { title: getBotName() });
           })
           .catch((e) => console.error("TTS failed:", e));
       }

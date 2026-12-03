@@ -30,7 +30,7 @@ async function downloadFile(bot: Bot, fileId: string, ext: string): Promise<{ ur
   return { uri: `file://${path}`, path };
 }
 
-async function transcribe(path: string, filename: string, mimeType: string): Promise<string> {
+export async function transcribe(path: string, filename: string, mimeType: string): Promise<string> {
   if (!CFG.groqKey) throw new Error("مفتاح Groq مش موجود للصوت");
   const bytes = readFileSync(path);
   const form = new FormData();
@@ -100,17 +100,17 @@ async function handleVoiceOrAudio(
     const mode = state.getTranscriptMode(chatId);
     if (mode === "full") {
       await ctx.reply(`🎤 <i>${esc(text)}</i>`, { parse_mode: "HTML" });
-      await runPrompt(bot, chatId, text);
+      await runPrompt(bot, chatId, text, [], { isVoiceInput: true });
     } else if (mode === "silent") {
       if (ctx.message?.message_id) {
         await bot.api.setMessageReaction(chatId, ctx.message.message_id, [{ type: "emoji", emoji: "👍" }]).catch(() => {});
       }
-      await runPrompt(bot, chatId, text);
+      await runPrompt(bot, chatId, text, [], { isVoiceInput: true });
     } else {
       if (ctx.message?.message_id) {
         await bot.api.setMessageReaction(chatId, ctx.message.message_id, [{ type: "emoji", emoji: "👍" }]).catch(() => {});
       }
-      await runPrompt(bot, chatId, text, [], { transcript: text });
+      await runPrompt(bot, chatId, text, [], { transcript: text, isVoiceInput: true });
     }
   } catch (e: any) {
     await ctx.reply(`⚠️ الصوت: ${truncate(e?.message ?? String(e), 200)}`);

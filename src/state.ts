@@ -146,7 +146,7 @@ export function upsertChat(chatId: string | number, patch: Partial<ChatRow>) {
     agent: patch.agent !== undefined ? patch.agent : cur?.agent ?? null,
     workdir: patch.workdir !== undefined ? patch.workdir : cur?.workdir ?? null,
     last_prompt: patch.last_prompt !== undefined ? patch.last_prompt : cur?.last_prompt ?? null,
-    voice_mode: patch.voice_mode !== undefined ? patch.voice_mode : cur?.voice_mode ?? 0,
+    voice_mode: patch.voice_mode !== undefined ? patch.voice_mode : cur?.voice_mode ?? 1,
     updated: Date.now(),
   };
   db.query(

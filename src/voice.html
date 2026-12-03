@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>المحادثة الصوتية الحية — __BOT_NAME__</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: rgba(20, 29, 49, 0.78);
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --tg: #2aabee;
+      --tg2: #229ed9;
+      --emerald: #10b981;
+      --rose: #f43f5e;
+      --amber: #f59e0b;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, sans-serif;
+      background:
+        radial-gradient(800px 500px at 15% 10%, rgba(42, 171, 238, 0.18), transparent 60%),
+        radial-gradient(700px 500px at 85% 90%, rgba(16, 185, 129, 0.14), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px 16px 28px;
+      overflow-x: hidden;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 640px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 12px var(--emerald);
+    }
+    .title { font-size: 17px; font-weight: 700; }
+    .pill {
+      font-size: 12px; color: var(--muted);
+      background: rgba(255,255,255,0.06);
+      border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 999px;
+    }
+    .stage {
+      width: 100%; max-width: 640px;
+      background: var(--surface);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      padding: 28px 20px;
+      display: flex; flex-direction: column; align-items: center;
+      gap: 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    .orb-wrap {
+      position: relative;
+      width: 180px; height: 180px;
+      display: grid; place-items: center;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .ring {
+      position: absolute; inset: 0; border-radius: 50%;
+      border: 2px solid rgba(42, 171, 238, 0.3);
+      transition: transform 0.25s var(--ease), opacity 0.25s var(--ease);
+    }
+    .orb {
+      width: 132px; height: 132px; border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, #60c8ff, var(--tg) 55%, #126195);
+      box-shadow: 0 0 40px rgba(42, 171, 238, 0.45), inset 0 2px 12px rgba(255,255,255,0.4);
+      display: grid; place-items: center;
+      font-size: 40px;
+      transition: transform 0.3s var(--ease), background 0.35s var(--ease), box-shadow 0.35s var(--ease);
+      user-select: none;
+    }
+    .orb-wrap.listening .orb {
+      background: radial-gradient(circle at 30% 30%, #34d399, var(--emerald) 60%, #065f46);
+      box-shadow: 0 0 50px rgba(16, 185, 129, 0.55);
+      animation: pulse 1.6s ease-in-out infinite;
+    }
+    .orb-wrap.thinking .orb {
+      background: radial-gradient(circle at 30% 30%, #fbbf24, var(--amber) 60%, #92400e);
+      box-shadow: 0 0 46px rgba(245, 158, 11, 0.5);
+      animation: spinPulse 1.1s linear infinite;
+    }
+    .orb-wrap.speaking .orb {
+      background: radial-gradient(circle at 30% 30%, #7dd3fc, var(--tg) 55%, #0369a1);
+      box-shadow: 0 0 55px rgba(42, 171, 238, 0.7);
+      animation: speak 0.8s ease-in-out infinite alternate;
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.07); }
+    }
+    @keyframes spinPulse {
+      0% { transform: scale(0.96) rotate(0deg); }
+      50% { transform: scale(1.03) rotate(180deg); }
+      100% { transform: scale(0.96) rotate(360deg); }
+    }
+    @keyframes speak {
+      0% { transform: scale(1); }
+      100% { transform: scale(1.1); }
+    }
+    .status { font-size: 16px; font-weight: 600; text-align: center; }
+    .sub { font-size: 13px; color: var(--muted); text-align: center; min-height: 20px; }
+    .controls {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;
+      width: 100%;
+    }
+    button {
+      font-family: inherit; font-size: 14px; font-weight: 600;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text);
+      padding: 10px 18px; border-radius: 14px;
+      cursor: pointer;
+      transition: transform 0.15s var(--ease), background 0.2s var(--ease);
+    }
+    button:active { transform: scale(0.97); }
+    button.primary {
+      background: linear-gradient(135deg, var(--tg), var(--tg2));
+      border-color: transparent;
+    }
+    button.danger {
+      background: rgba(244, 63, 94, 0.16);
+      border-color: rgba(244, 63, 94, 0.35);
+      color: #fda4af;
+    }
+    .log {
+      width: 100%; max-width: 640px;
+      margin-top: 16px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .bubble {
+      padding: 12px 14px; border-radius: 16px;
+      font-size: 14px; line-height: 1.6;
+      max-width: 88%;
+      animation: fadeUp 0.25s var(--ease);
+    }
+    .bubble.user {
+      align-self: flex-start;
+      background: rgba(42, 171, 238, 0.18);
+      border: 1px solid rgba(42, 171, 238, 0.32);
+    }
+    .bubble.ai {
+      align-self: flex-end;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+    }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <span class="title">__BOT_NAME__ • Live Voice</span>
+    </div>
+    <span class="pill" id="modePill">جاهز للمحادثة</span>
+  </div>
+
+  <div class="stage">
+    <div class="orb-wrap" id="orbWrap" title="اضغط للتحدث أو المقاطعة">
+      <div class="ring" id="ring"></div>
+      <div class="orb" id="orbIcon">🎙️</div>
+    </div>
+    <div>
+      <div class="status" id="statusText">اضغط «بدء المحادثة الحية» للتحدث</div>
+      <div class="sub" id="subText">المحادثة التلقائية تستمع وترد صوتياً بشكل متواصل</div>
+    </div>
+    <div class="controls">
+      <button class="primary" id="startBtn">🎙️ بدء المحادثة الحية</button>
+      <button id="sendNowBtn" style="display:none">📤 إرسال الآن</button>
+      <button class="danger" id="stopBtn" style="display:none">⏹️ إيقاف</button>
+    </div>
+  </div>
+
+  <div class="log" id="chatLog"></div>
+
+  <script>
+    const TOKEN = "__TOKEN__";
+    const orbWrap = document.getElementById("orbWrap");
+    const orbIcon = document.getElementById("orbIcon");
+    const ring = document.getElementById("ring");
+    const statusText = document.getElementById("statusText");
+    const subText = document.getElementById("subText");
+    const modePill = document.getElementById("modePill");
+    const startBtn = document.getElementById("startBtn");
+    const sendNowBtn = document.getElementById("sendNowBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const chatLog = document.getElementById("chatLog");
+
+    let liveActive = false;
+    let stream = null;
+    let audioCtx = null;
+    let analyser = null;
+    let recorder = null;
+    let chunks = [];
+    let currentAudio = null;
+    let silenceTimer = null;
+    let speechDetected = false;
+    let vadRaf = null;
+    let busy = false;
+
+    function setState(state, status, sub) {
+      orbWrap.className = "orb-wrap " + (state || "");
+      statusText.textContent = status;
+      if (sub !== undefined) subText.textContent = sub;
+      orbIcon.textContent = state === "listening" ? "🎙️" : state === "thinking" ? "⏳" : state === "speaking" ? "🔊" : "🎙️";
+      modePill.textContent = state === "listening" ? "يستمع..." : state === "thinking" ? "يفكّر..." : state === "speaking" ? "يتحدث..." : "متوقف";
+    }
+
+    function appendBubble(role, text) {
+      if (!text) return;
+      const div = document.createElement("div");
+      div.className = "bubble " + role;
+      div.textContent = (role === "user" ? "أنت: " : "") + text;
+      chatLog.prepend(div);
+    }
+
+    async function ensureMic() {
+      if (stream) return stream;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error("المتصفح لا يسمح بالميكروفون على هذا الرابط — استخدم localhost أو HTTPS.");
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      src.connect(analyser);
+      return stream;
+    }
+
+    function startListening() {
+      if (!liveActive || busy) return;
+      if (currentAudio) {
+        currentAudio.pause();
+        currentAudio = null;
+      }
+      chunks = [];
+      speechDetected = false;
+      clearTimeout(silenceTimer);
+
+      const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/mp4")
+          ? "audio/mp4"
+          : "";
+      recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      recorder.onstop = () => {
+        cancelAnimationFrame(vadRaf);
+        ring.style.transform = "scale(1)";
+        if (!liveActive) return;
+        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        if (blob.size < 1800 || !speechDetected) {
+          if (liveActive && !busy) startListening();
+          return;
+        }
+        void sendAudioTurn(blob);
+      };
+
+      recorder.start(250);
+      setState("listening", "تحدث الآن...", "سأرسل تلقائياً بمجرد توقفك عن الكلام");
+      sendNowBtn.style.display = "inline-block";
+
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const loop = () => {
+        if (!liveActive || !recorder || recorder.state !== "recording") return;
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i];
+        const avg = sum / data.length;
+        const scale = 1 + Math.min(0.35, avg / 140);
+        ring.style.transform = `scale(${scale.toFixed(2)})`;
+
+        if (avg > 14) {
+          speechDetected = true;
+          clearTimeout(silenceTimer);
+          silenceTimer = setTimeout(() => {
+            if (recorder && recorder.state === "recording") recorder.stop();
+          }, 1350);
+        }
+        vadRaf = requestAnimationFrame(loop);
+      };
+      vadRaf = requestAnimationFrame(loop);
+    }
+
+    async function sendAudioTurn(blob) {
+      busy = true;
+      sendNowBtn.style.display = "none";
+      setState("thinking", "جاري الفهم والتفكير...", "لحظات وسيصلك الرد الصوتي");
+      try {
+        const fd = new FormData();
+        fd.append("audio", blob, "voice.webm");
+        const res = await fetch(`/api/turn?token=${encodeURIComponent(TOKEN)}`, { method: "POST", body: fd });
+        const j = await res.json();
+        if (!res.ok) throw new Error(j.error || "خطأ في الخادم");
+        if (j.transcript) appendBubble("user", j.transcript);
+        if (j.reply) appendBubble("ai", j.reply);
+        if (j.audioBase64) {
+          await playBase64Audio(j.audioBase64, j.mimeType || "audio/ogg");
+        }
+      } catch (e) {
+        setState("", "تعذّر إرسال الصوت", e.message);
+      } finally {
+        busy = false;
+        if (liveActive) startListening();
+      }
+    }
+
+    function playBase64Audio(b64, mime) {
+      return new Promise((resolve) => {
+        setState("speaking", "يتحدث الآن...", "اضغط على الدائرة للمقاطعة");
+        const audio = new Audio(`data:${mime};base64,${b64}`);
+        currentAudio = audio;
+        audio.onended = () => { currentAudio = null; resolve(); };
+        audio.onerror = () => { currentAudio = null; resolve(); };
+        audio.play().catch(() => { currentAudio = null; resolve(); });
+      });
+    }
+
+    startBtn.onclick = async () => {
+      try {
+        await ensureMic();
+        liveActive = true;
+        startBtn.style.display = "none";
+        stopBtn.style.display = "inline-block";
+        startListening();
+      } catch (e) {
+        setState("", "تعذّر فتح الميكروفون", e.message);
+      }
+    };
+
+    sendNowBtn.onclick = () => {
+      speechDetected = true;
+      if (recorder && recorder.state === "recording") recorder.stop();
+    };
+
+    stopBtn.onclick = () => {
+      liveActive = false;
+      busy = false;
+      clearTimeout(silenceTimer);
+      cancelAnimationFrame(vadRaf);
+      if (recorder && recorder.state === "recording") recorder.stop();
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+      startBtn.style.display = "inline-block";
+      sendNowBtn.style.display = "none";
+      stopBtn.style.display = "none";
+      setState("", "تم إيقاف المحادثة", "اضغط «بدء المحادثة الحية» للعودة");
+    };
+
+    orbWrap.onclick = () => {
+      if (currentAudio) {
+        currentAudio.pause();
+        currentAudio.onended?.();
+      } else if (recorder && recorder.state === "recording") {
+        speechDetected = true;
+        recorder.stop();
+      } else if (!liveActive) {
+        startBtn.click();
+      }
+    };
+  </script>
+</body>
+</html>

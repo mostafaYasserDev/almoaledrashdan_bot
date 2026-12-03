@@ -12,6 +12,8 @@ import { buildFilesView } from "./files";
 import { exitLiveChat } from "./contact";
 import { buildGroupPanel, clearPendingInput } from "./groupMenu";
 import { isChatAdmin } from "./groups";
+import { startLiveVoiceSession, stopLiveVoiceSession } from "../voiceWeb";
+import { applyUpdate, checkForUpdates, scheduleServiceRestart } from "../updater";
 
 function buildHelpText(): string {
   return `<b>🤖 ${esc(getBotName())} — تحت أمرك</b>
@@ -294,7 +296,7 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
       `الوكيل: <code>${esc(row?.agent || CFG.defaultAgent)}</code>`,
       `المجلد: <code>${esc(row?.workdir || CFG.workdir)}</code>`,
       `الجلسة: <code>${sid ? esc(sid.slice(0, 18)) + "…" : "—"}</code>`,
-      `الرد الصوتي: ${row?.voice_mode ? "مفعّل 🔊" : "مغلق 🔇"}`,
+      `الرد الصوتي: ${(row?.voice_mode ?? 1) === 2 ? "دائماً 🔊" : (row?.voice_mode ?? 1) === 0 ? "مغلق 🔇" : "تلقائي مع الفويس 🎙️"}`,
       `مشغول: ${busy ? "نعم ⏳" : "لا ✅"}`,
       `الطابور: ${queues.get(ctx.chat.id)?.length ?? 0}`,
     ];
@@ -337,9 +339,63 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
   bot.command("voice", async (ctx) => {
     const arg = (ctx.match ?? "").trim().toLowerCase();
     const row = state.getChat(ctx.chat.id);
-    const next = arg === "on" || arg === "تشغيل" ? 1 : arg === "off" || arg === "إيقاف" ? 0 : row?.voice_mode ? 0 : 1;
+    const cur = row?.voice_mode ?? 1;
+    let next: number;
+    if (arg === "auto" || arg === "تلقائي") next = 1;
+    else if (arg === "on" || arg === "تشغيل" || arg === "always") next = 2;
+    else if (arg === "off" || arg === "إيقاف") next = 0;
+    else next = cur === 1 ? 2 : cur === 2 ? 0 : 1;
     state.upsertChat(ctx.chat.id, { voice_mode: next });
-    await ctx.reply(next ? "🔊 تمام، من دلوقتي هبعتلك ملخص الرد بصوتي كمان!" : "🔇 تمام، هنكتفي بالرسائل المكتوبة.");
+    const msg =
+      next === 2
+        ? "🔊 تمام، من دلوقتي هرد عليك بريكورد على كل رسالة!"
+        : next === 1
+          ? "🎙️ تمام، الوضع التلقائي شغّال: لو بعتّلي فويس هرد عليك بريكورد، ولو نص هرد نص."
+          : "🔇 تمام، هنكتفي بالرسائل المكتوبة.";
+    await ctx.reply(msg);
+  });
+
+  bot.command("livevoice", async (ctx) => {
+    const arg = (ctx.match ?? "").trim().toLowerCase();
+    if (arg === "stop" || arg === "إيقاف" || arg === "off") {
+      const stopped = stopLiveVoiceSession();
+      return void (await ctx.reply(stopped ? "⏹️ تم إيقاف جلسة المحادثة الصوتية الحية." : "لا توجد جلسة محادثة حية شغالة حالياً."));
+    }
+    await ctx.replyWithChatAction("typing");
+    try {
+      const res = await startLiveVoiceSession(ctx.chat.id);
+      const lines = [
+        "<b>🎙️ جلسة المحادثة الصوتية الحية جاهزة</b>",
+        "",
+        res.tunnelUrl
+          ? `📱 <b>للهاتف أو أي جهاز (HTTPS):</b>\n${esc(res.tunnelUrl)}`
+          : "📱 <i>لتشغيل الميكروفون على الهاتف من خارج الجهاز، ثبّت cloudflared ليتم إنشاء رابط HTTPS تلقائياً.</i>",
+        "",
+        `💻 <b>على نفس الجهاز (localhost):</b>\n<code>${esc(res.localUrl)}</code>`,
+      ];
+      const kb = new InlineKeyboard().text("⏹️ إيقاف الجلسة الحية", "act:stop_livevoice");
+      await ctx.reply(lines.join("\n"), { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } });
+    } catch (e: any) {
+      await ctx.reply(`⚠️ تعذّر تشغيل المحادثة الحية: ${esc(e?.message ?? String(e))}`, { parse_mode: "HTML" });
+    }
+  });
+
+  bot.command("update", async (ctx) => {
+    await ctx.replyWithChatAction("typing");
+    try {
+      const info = await checkForUpdates();
+      if (info.behind === 0) {
+        return void (await ctx.reply(`✅ أنت على أحدث إصدار بالفعل (<code>${esc(info.currentSha)}</code>).`, { parse_mode: "HTML" }));
+      }
+      const list = info.commits.map((c) => `• <code>${esc(c)}</code>`).join("\n");
+      const kb = new InlineKeyboard().text("⬇️ تثبيت التحديث الآن", "act:do_update");
+      await ctx.reply(
+        `🆕 <b>يوجد ${info.behind} تحديث جديد</b> (<code>${esc(info.currentSha)}</code> ← <code>${esc(info.remoteSha)}</code>)\n\n${list}`,
+        { parse_mode: "HTML", reply_markup: kb }
+      );
+    } catch (e: any) {
+      await ctx.reply(`⚠️ تعذّر فحص التحديثات: ${esc(e?.message ?? String(e))}`, { parse_mode: "HTML" });
+    }
   });
 
   bot.command("remember", async (ctx) => {
@@ -681,5 +737,60 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
     } catch {
       await ctx.answerCallbackQuery("⚠️ فشل");
     }
+  });
+
+  bot.callbackQuery("act:livevoice", async (ctx) => {
+    await ctx.answerCallbackQuery("🎙️ جاري تجهيز الجلسة الحية...");
+    try {
+      const res = await startLiveVoiceSession(ctx.chat!.id);
+      const lines = [
+        "<b>🎙️ جلسة المحادثة الصوتية الحية جاهزة</b>",
+        "",
+        res.tunnelUrl
+          ? `📱 <b>للهاتف أو أي جهاز (HTTPS):</b>\n${esc(res.tunnelUrl)}`
+          : "📱 <i>افتح الرابط التالي على نفس الجهاز:</i>",
+        "",
+        `💻 <b>على نفس الجهاز:</b>\n<code>${esc(res.localUrl)}</code>`,
+      ];
+      const kb = new InlineKeyboard().text("⏹️ إيقاف الجلسة الحية", "act:stop_livevoice");
+      await ctx.reply(lines.join("\n"), { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } });
+    } catch (e: any) {
+      await ctx.reply(`⚠️ تعذّر تشغيل المحادثة الحية: ${esc(e?.message ?? String(e))}`, { parse_mode: "HTML" });
+    }
+  });
+
+  bot.callbackQuery("act:stop_livevoice", async (ctx) => {
+    const stopped = stopLiveVoiceSession();
+    await ctx.answerCallbackQuery(stopped ? "⏹️ تم الإيقاف" : "غير نشطة");
+    await ctx.editMessageText(stopped ? "⏹️ تم إيقاف جلسة المحادثة الصوتية الحية." : "الجلسة متوقفة بالفعل.").catch(() => {});
+  });
+
+  bot.callbackQuery("act:check_update", async (ctx) => {
+    await ctx.answerCallbackQuery("🔍 جاري فحص التحديثات...");
+    try {
+      const info = await checkForUpdates();
+      if (info.behind === 0) {
+        return void (await ctx.reply(`✅ أنت على أحدث إصدار (<code>${esc(info.currentSha)}</code>).`, { parse_mode: "HTML" }));
+      }
+      const list = info.commits.map((c) => `• <code>${esc(c)}</code>`).join("\n");
+      const kb = new InlineKeyboard().text("⬇️ تثبيت التحديث الآن", "act:do_update");
+      await ctx.reply(
+        `🆕 <b>يوجد ${info.behind} تحديث جديد</b>\n\n${list}`,
+        { parse_mode: "HTML", reply_markup: kb }
+      );
+    } catch (e: any) {
+      await ctx.reply(`⚠️ تعذّر الفحص: ${esc(e?.message ?? String(e))}`, { parse_mode: "HTML" });
+    }
+  });
+
+  bot.callbackQuery("act:do_update", async (ctx) => {
+    await ctx.answerCallbackQuery("⬇️ جاري التحديث...");
+    await ctx.editMessageText("⏳ جاري تنزيل التحديثات وتثبيت الحزم...").catch(() => {});
+    const res = await applyUpdate();
+    if (!res.ok) {
+      return void (await ctx.editMessageText(`⚠️ تعذّر التحديث:\n<code>${esc(truncate(res.output, 500))}</code>`, { parse_mode: "HTML" }).catch(() => {}));
+    }
+    await ctx.editMessageText("✅ تم تنزيل التحديث بنجاح! جاري إعادة تشغيل البوت الآن...").catch(() => {});
+    scheduleServiceRestart();
   });
 }
