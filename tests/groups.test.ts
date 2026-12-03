@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkGroupFlood, checkLocks, formatWelcome } from "../src/handlers/groups";
+import { checkGroupFlood, checkLocks, formatWelcome, GROUP_ANON_BOT_ID, isContextAdmin } from "../src/handlers/groups";
 import { DEFAULT_GROUP_SETTINGS } from "../src/state";
 
 describe("groups", () => {
@@ -39,5 +39,11 @@ describe("groups", () => {
     const out = formatWelcome("أهلاً {mention} في {group} يا {name}", { first_name: "أحمد", id: 42 }, "المبرمجين");
     expect(out).toContain('<a href="tg://user?id=42">أحمد</a>');
     expect(out).toContain("المبرمجين");
+  });
+
+  test("isContextAdmin recognizes anonymous group admins and sender_chat", async () => {
+    const fakeBot = {} as any;
+    expect(await isContextAdmin(fakeBot, -1001, GROUP_ANON_BOT_ID, -1001)).toBe(true);
+    expect(await isContextAdmin(fakeBot, -1001, 12345, -1001)).toBe(true);
   });
 });

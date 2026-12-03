@@ -10,6 +10,8 @@ import * as state from "../state";
 import { getGitDiffSummary, getSystemReport } from "../system";
 import { buildFilesView } from "./files";
 import { exitLiveChat } from "./contact";
+import { buildGroupPanel } from "./groupMenu";
+import { isChatAdmin } from "./groups";
 
 const HELP = `<b>🤖 المعلم رشدان — تحت أمرك يا ريس</b>
 
@@ -199,7 +201,21 @@ async function renderView(
 }
 
 export function registerCommands(bot: Bot, onRestart?: () => void) {
-  bot.command("start", (ctx) => ctx.reply(HELP, { parse_mode: "HTML" }));
+  bot.command("start", async (ctx) => {
+    const arg = (ctx.match ?? "").trim();
+    if (arg.startsWith("manage_")) {
+      const chatId = arg.slice(7);
+      if (await isChatAdmin(bot, chatId, ctx.from!.id)) {
+        const chat = state.getManagedChat(chatId);
+        if (chat) {
+          const v = buildGroupPanel(chat);
+          return void (await ctx.reply(v.text, { parse_mode: "HTML", reply_markup: v.reply_markup }));
+        }
+      }
+      return void (await ctx.reply("⚠️ لازم تكون مشرف في الجروب ده أو تضيفني كمشرف فيه الأول."));
+    }
+    await ctx.reply(HELP, { parse_mode: "HTML" });
+  });
   bot.command("help", (ctx) => ctx.reply(HELP, { parse_mode: "HTML" }));
   bot.command("id", (ctx) => ctx.reply(`رقم الشات: <code>${ctx.chat.id}</code>`, { parse_mode: "HTML" }));
 

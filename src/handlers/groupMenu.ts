@@ -47,7 +47,7 @@ async function buildManagedListView(bot: Bot, userId: number) {
   return { text, reply_markup: kb };
 }
 
-function buildGroupPanel(chat: state.ManagedChatRow) {
+export function buildGroupPanel(chat: state.ManagedChatRow) {
   const s = chat.settings;
   const onOff = (v: boolean) => (v ? "✅" : "❌");
   const kb = new InlineKeyboard()

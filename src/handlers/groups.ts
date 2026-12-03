@@ -9,15 +9,45 @@ const GROQ_CHAT_MODELS = ["openai/gpt-oss-20b", "qwen/qwen3.8-27b", "openai/gpt-
 const floodBuckets = new Map<string, number[]>(); // `${chatId}:${userId}` -> timestamps
 const pendingCaptchas = new Map<string, ReturnType<typeof setTimeout>>(); // `${chatId}:${userId}` -> timer
 const recentGroupMsgs = new Map<string, { name: string; text: string }[]>(); // chatId -> last 40 msgs
+const linkedChatCache = new Map<string, number | null>(); // chatId -> linked_chat_id
+
+export const GROUP_ANON_BOT_ID = 1087968824;
+export const CHANNEL_BOT_ID = 136817688;
 
 export async function isChatAdmin(bot: Bot, chatId: string | number, userId: number): Promise<boolean> {
-  if (CFG.allowed.includes(userId)) return true;
+  if (CFG.allowed.includes(userId) || userId === GROUP_ANON_BOT_ID) return true;
   try {
     const m = await bot.api.getChatMember(chatId, userId);
     return m.status === "creator" || m.status === "administrator";
   } catch {
     return false;
   }
+}
+
+export async function isContextAdmin(
+  bot: Bot,
+  chatId: number,
+  fromId?: number,
+  senderChatId?: number
+): Promise<boolean> {
+  if (fromId === GROUP_ANON_BOT_ID) return true;
+  if (senderChatId && senderChatId === chatId) return true;
+  if (senderChatId) {
+    const key = String(chatId);
+    let linkedId = linkedChatCache.get(key);
+    if (linkedId === undefined) {
+      let resolved: number | null = null;
+      try {
+        const info: any = await bot.api.getChat(chatId);
+        resolved = typeof info?.linked_chat_id === "number" ? info.linked_chat_id : null;
+      } catch {}
+      linkedId = resolved;
+      linkedChatCache.set(key, resolved);
+    }
+    if (linkedId && linkedId === senderChatId) return true;
+  }
+  if (!fromId) return false;
+  return isChatAdmin(bot, chatId, fromId);
 }
 
 export function checkGroupFlood(chatId: string | number, userId: number, now = Date.now()): boolean {
@@ -220,11 +250,24 @@ export function registerGroups(bot: Bot) {
   const grp = bot.chatType(["group", "supergroup"]);
 
   async function requireAdmin(ctx: Context): Promise<boolean> {
-    if (!ctx.from || !ctx.chat) return false;
-    const ok = await isChatAdmin(bot, ctx.chat.id, ctx.from.id);
+    if (!ctx.chat) return false;
+    const ok = await isContextAdmin(bot, ctx.chat.id, ctx.from?.id, ctx.senderChat?.id);
     if (!ok) await ctx.reply("⚠️ الأمر ده للمشرفين فقط.");
     return ok;
   }
+
+  grp.command("manage", async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    const title = ("title" in ctx.chat ? ctx.chat.title : "") || String(ctx.chat.id);
+    state.upsertManagedChat(ctx.chat.id, ctx.chat.type, title, 1);
+    const botUser = ctx.me?.username;
+    if (!botUser) return void (await ctx.reply("افتح الخاص معايا واكتب /manage لضبط إعدادات الجروب."));
+    const kb = new InlineKeyboard().url(
+      "⚙️ فتح لوحة إدارة الجروب في الخاص",
+      `https://t.me/${botUser}?start=manage_${ctx.chat.id}`
+    );
+    await ctx.reply("اضغط الزر ده لضبط إعدادات الجروب في الخاص:", { reply_markup: kb });
+  });
 
   async function sendModPanel(ctx: Context) {
     if (!(await requireAdmin(ctx))) return;
@@ -501,9 +544,10 @@ export function registerGroups(bot: Bot) {
     }
 
     const uid = msg.from?.id;
-    if (!uid || msg.from?.is_bot) return;
+    const isSystemAnon = uid === GROUP_ANON_BOT_ID || uid === CHANNEL_BOT_ID || Boolean(msg.sender_chat);
+    if (!uid || (msg.from?.is_bot && !isSystemAnon)) return;
 
-    const admin = await isChatAdmin(bot, ctx.chat.id, uid);
+    const admin = await isContextAdmin(bot, ctx.chat.id, uid, msg.sender_chat?.id);
     if (!admin) {
       if (settings.antiflood && checkGroupFlood(ctx.chat.id, uid)) {
         await ctx.deleteMessage().catch(() => {});
@@ -523,11 +567,13 @@ export function registerGroups(bot: Bot) {
 
     const text = (msg.text || msg.caption || "").trim();
     if (!text) return;
-    if (text === "إشراف" && msg.reply_to_message && (await isChatAdmin(bot, ctx.chat.id, uid))) {
+    if (text === "إشراف" && msg.reply_to_message && admin) {
       await sendModPanel(ctx);
       return;
     }
-    recordGroupMsg(ctx.chat.id, msg.from.first_name, text);
+    const senderName =
+      (msg.sender_chat && "title" in msg.sender_chat ? msg.sender_chat.title : msg.from?.first_name) || "عضو";
+    recordGroupMsg(ctx.chat.id, senderName, text);
 
     // Keyword auto-filters
     const lower = text.toLowerCase();

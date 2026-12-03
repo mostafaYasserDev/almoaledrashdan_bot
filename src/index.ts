@@ -59,8 +59,10 @@ bot.use(async (ctx, next) => {
     const text = ctx.message?.text?.trim() ?? "";
     const cbData = ctx.callbackQuery?.data ?? "";
     if (
-      /^\/(manage|chsched)(\s|$)/i.test(text) ||
-      /^(menu:groups|menu:close|gpanel:|glocks:|gtog:|gwarns:|cpanel:|chpost:|chsched:|chdel:)/.test(cbData) ||
+      /^\/(manage|chsched|start\s+manage_)(\s|$|_)/i.test(text) ||
+      /^(menu:groups|menu:close|gpanel:|glocks:|gtog:|gwarns:|grules:|gsetrules:|gclrrules:|gwelcome:|gsetwel:|gclrwel:|gfilters:|gaddflt:|gdelflt:|gblack:|gaddblk:|gdelblk:|cpanel:|chpost:|chnewsched:|chtime:|chsched:|chdel:)/.test(
+        cbData
+      ) ||
       (await tryHandleChannelPostInput(bot, ctx))
     ) {
       await next();
