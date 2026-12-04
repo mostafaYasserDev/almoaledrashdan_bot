@@ -7,8 +7,9 @@ import { dispatchMediaDirectives } from "./mediaBridge";
 import { synthesizeSpeechResult } from "./tts";
 import { Turn } from "./turn";
 
+export type PromptOpts = { transcript?: string; isVoiceInput?: boolean };
 export const activeTurns = new Map<string, Turn>();
-export const queues = new Map<number, { text: string; files: string[] }[]>();
+export const queues = new Map<number, { text: string; files: string[]; opts?: PromptOpts }[]>();
 export const sessionChatCache = new Map<string, string>();
 export const permIndex = new Map<string, { sessionID: string; requestID: string; createdAt: number }>();
 export const notifiedJobs = new Set<string>();
@@ -74,7 +75,7 @@ export async function drainQueue(bot: Bot, chatId: number) {
   if (sid && activeTurns.has(sid)) return;
   const item = q.shift()!;
   if (!q.length) queues.delete(chatId);
-  await runPrompt(bot, chatId, item.text, item.files);
+  await runPrompt(bot, chatId, item.text, item.files, item.opts);
 }
 
 export async function runPrompt(
@@ -82,7 +83,7 @@ export async function runPrompt(
   chatId: number,
   text: string,
   files: string[] = [],
-  opts?: { transcript?: string; isVoiceInput?: boolean }
+  opts?: PromptOpts
 ) {
   return withChatLock(chatId, async () => {
     let sessionId: string;
@@ -95,7 +96,7 @@ export async function runPrompt(
 
     if (activeTurns.has(sessionId)) {
       const q = queues.get(chatId) ?? [];
-      q.push({ text, files });
+      q.push({ text, files, opts });
       queues.set(chatId, q);
       await bot.api
         .sendMessage(chatId, `⏳ حاضر يا ريس، حطيته في الطابور (رقم ${q.length}) وهنفذه أول ما أخلص اللي في إيدي.`)
@@ -126,7 +127,7 @@ export async function runPrompt(
     console.log("prompt", chatId, sessionId, JSON.stringify(text.slice(0, 80)));
     const turn = new Turn(bot.api, chatId, sessionId);
     if (opts?.transcript) {
-      turn.prefixHtml = `<blockquote expandable>🎤 ${esc(truncate(opts.transcript, 500))}</blockquote>`;
+      turn.prefixHtml = `<blockquote expandable>🎤 <b>تفريغ رسالتك:</b>\n${esc(truncate(opts.transcript, 700))}</blockquote>`;
     }
     activeTurns.set(sessionId, turn);
     turn.onFinish = (finalText) => {

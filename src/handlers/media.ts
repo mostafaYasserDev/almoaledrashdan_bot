@@ -30,13 +30,51 @@ async function downloadFile(bot: Bot, fileId: string, ext: string): Promise<{ ur
   return { uri: `file://${path}`, path };
 }
 
+async function refineTranscript(raw: string): Promise<string> {
+  if (!CFG.groqKey || raw.length < 4) return raw;
+  try {
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${CFG.groqKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "llama-3.3-70b-versatile",
+        temperature: 0,
+        max_tokens: 400,
+        messages: [
+          {
+            role: "system",
+            content:
+              "صحّح الأخطاء الإملائية الواضحة في النص الصوتي المفرّغ التالي (بالعربية أو اللهجة المصرية أو المصطلحات التقنية الإنجليزية) دون تغيير المعنى أو الأسلوب أو إضافة أو حذف كلمات. أعد النص المصحح فقط دون أي شرح.",
+          },
+          { role: "user", content: raw },
+        ],
+      }),
+      signal: AbortSignal.timeout(6_000),
+    });
+    if (!res.ok) return raw;
+    const j: any = await res.json();
+    const cleaned = String(j?.choices?.[0]?.message?.content ?? "").trim();
+    return cleaned || raw;
+  } catch {
+    return raw;
+  }
+}
+
 export async function transcribe(path: string, filename: string, mimeType: string): Promise<string> {
   if (!CFG.groqKey) throw new Error("مفتاح Groq مش موجود للصوت");
   const bytes = readFileSync(path);
   const form = new FormData();
   form.append("file", new Blob([bytes], { type: mimeType }), filename);
-  form.append("model", "whisper-large-v3-turbo");
+  form.append("model", "whisper-large-v3");
   form.append("language", "ar");
+  form.append("temperature", "0");
+  form.append(
+    "prompt",
+    "رسالة صوتية بالعربية الفصحى أو اللهجة المصرية، قد تحتوي على مصطلحات تقنية مثل OpenCode, Telegram, GitHub, API, Bun, TypeScript, Menu, Screenshot."
+  );
   form.append("response_format", "json");
   const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
     method: "POST",
@@ -46,7 +84,9 @@ export async function transcribe(path: string, filename: string, mimeType: strin
   });
   if (!res.ok) throw new Error(`Groq ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const j: any = await res.json();
-  return String(j.text ?? "").trim();
+  const raw = String(j.text ?? "").trim();
+  if (!raw) return "";
+  return refineTranscript(raw);
 }
 
 function safeUnlink(path: string) {

@@ -61,7 +61,9 @@ export class Turn {
 
   async start() {
     try {
-      const m = await this.api.sendMessage(this.chatId, pick(THINKING_LINES), {
+      const initial = this.prefixHtml ? `${this.prefixHtml}\n\n${pick(THINKING_LINES)}` : pick(THINKING_LINES);
+      const m = await this.api.sendMessage(this.chatId, initial, {
+        parse_mode: "HTML",
         reply_markup: this.abortMarkup(),
       });
       this.placeholderId = m.message_id;
@@ -133,7 +135,10 @@ export class Turn {
 
     if (!shownText && !footerParts.length) {
       const fallback = pick(THINKING_LINES);
-      return { html: fallback, plain: fallback };
+      return {
+        html: this.prefixHtml ? `${this.prefixHtml}\n\n${fallback}` : fallback,
+        plain: fallback,
+      };
     }
 
     const bodyHtml = shownText ? mdToHtml(shownText) : "";
