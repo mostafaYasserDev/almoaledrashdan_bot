@@ -1,5 +1,6 @@
 import { InlineKeyboard, InputFile, type Bot, type Context } from "grammy";
 import { statSync } from "node:fs";
+import { basename } from "node:path";
 import { CFG, getBotName, setTtsStyle } from "../config";
 import { esc, truncate } from "../format";
 import { clearParked, parkedUntil, shortModel, unpark } from "../models";
@@ -12,8 +13,31 @@ import { buildFilesView } from "./files";
 import { exitLiveChat } from "./contact";
 import { buildGroupPanel, clearPendingInput } from "./groupMenu";
 import { isChatAdmin } from "./groups";
-import { dispatchMediaDirectives } from "../mediaBridge";
+import { dispatchMediaDirectives, sendMediaFile } from "../mediaBridge";
+import { findFiles, killProcessByPid, listTopProcesses, openTargetOnDevice } from "../deviceControl";
 import { applyUpdate, checkForUpdates, scheduleServiceRestart } from "../updater";
+
+const findCache = new Map<string, string>();
+let findSeq = 0;
+
+async function buildProcessesView() {
+  const procs = await listTopProcesses(8);
+  const lines = [
+    "<b>📊 أكثر البرامج والعمليات استهلاكاً للذاكرة</b>",
+    "━━━━━━━━━━━━━━━",
+    ...procs.map((p) => `• <b>${esc(p.name)}</b> (<code>${p.pid}</code>) — <b>${p.memMb} MB</b>${p.cpu !== "—" ? ` • CPU ${esc(p.cpu)}` : ""}`),
+  ];
+  const kb = new InlineKeyboard();
+  for (const p of procs.slice(0, 6)) {
+    kb.text(`🛑 إيقاف ${truncate(p.name, 16)} (${p.pid})`, `act:kill:${p.pid}`).row();
+  }
+  kb.text("🔄 تحديث القائمة", "act:ps")
+    .row()
+    .text("🔙 رجوع للقائمة", "menu:sys")
+    .row()
+    .text("✖️ إغلاق", "menu:close");
+  return { text: lines.join("\n"), reply_markup: kb };
+}
 
 function buildHelpText(): string {
   return `<b>🤖 ${esc(getBotName())} — تحت أمرك</b>
@@ -366,6 +390,67 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
   bot.command(["screenshot", "ss"], async (ctx) => {
     await ctx.replyWithChatAction("upload_photo");
     await dispatchMediaDirectives(bot, ctx.chat.id, "[TG_SCREENSHOT]");
+  });
+
+  bot.command("find", async (ctx) => {
+    const query = (ctx.match ?? "").trim();
+    if (!query) {
+      return void (await ctx.reply("الصيغة: <code>/find اسم_الملف</code>\nمثال: <code>/find report</code>", { parse_mode: "HTML" }));
+    }
+    await ctx.replyWithChatAction("typing");
+    const row = state.getChat(ctx.chat.id);
+    const hits = findFiles(query, row?.workdir || CFG.workdir, 8);
+    if (!hits.length) {
+      return void (await ctx.reply(`🔍 لم أجد ملفات تطابق: <code>${esc(query)}</code>`, { parse_mode: "HTML" }));
+    }
+    const kb = new InlineKeyboard();
+    const lines = [`<b>🔍 نتائج البحث عن:</b> <code>${esc(query)}</code>`, "━━━━━━━━━━━━━━━"];
+    for (const full of hits) {
+      const id = String(++findSeq);
+      findCache.set(id, full);
+      if (findCache.size > 300) {
+        const first = findCache.keys().next().value;
+        if (first) findCache.delete(first);
+      }
+      lines.push(`• <code>${esc(full)}</code>`);
+      kb.text(`📤 ${truncate(basename(full), 28)}`, `act:fsend:${id}`).row();
+    }
+    kb.text("✖️ إغلاق", "menu:close");
+    await ctx.reply(lines.join("\n"), { parse_mode: "HTML", reply_markup: kb });
+  });
+
+  bot.command("ps", async (ctx) => {
+    await ctx.replyWithChatAction("typing");
+    try {
+      const v = await buildProcessesView();
+      await ctx.reply(v.text, { parse_mode: "HTML", reply_markup: v.reply_markup });
+    } catch (e: any) {
+      await ctx.reply(`⚠️ تعذّر عرض العمليات:\n<code>${esc(truncate(e?.message ?? String(e), 250))}</code>`, { parse_mode: "HTML" });
+    }
+  });
+
+  bot.command("kill", async (ctx) => {
+    const pid = Number((ctx.match ?? "").trim());
+    if (!pid) return void (await ctx.reply("الصيغة: <code>/kill 1234</code>", { parse_mode: "HTML" }));
+    try {
+      await killProcessByPid(pid);
+      await ctx.reply(`🛑 تم إرسال أمر إيقاف للعملية <code>${pid}</code>.`, { parse_mode: "HTML" });
+    } catch (e: any) {
+      await ctx.reply(`⚠️ تعذّر إيقاف العملية:\n<code>${esc(truncate(e?.message ?? String(e), 250))}</code>`, { parse_mode: "HTML" });
+    }
+  });
+
+  bot.command("open", async (ctx) => {
+    const target = (ctx.match ?? "").trim();
+    if (!target) {
+      return void (await ctx.reply("الصيغة: <code>/open https://google.com</code> أو مسار ملف/تطبيق.", { parse_mode: "HTML" }));
+    }
+    try {
+      await openTargetOnDevice(target);
+      await ctx.reply(`🚀 تم فتح: <code>${esc(target)}</code>`, { parse_mode: "HTML" });
+    } catch (e: any) {
+      await ctx.reply(`⚠️ تعذّر الفتح على الجهاز:\n<code>${esc(truncate(e?.message ?? String(e), 250))}</code>`, { parse_mode: "HTML" });
+    }
   });
 
   bot.command("update", async (ctx) => {
@@ -787,5 +872,37 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
     }
     await ctx.editMessageText("✅ تم تنزيل التحديث بنجاح! جاري إعادة تشغيل البوت الآن...").catch(() => {});
     scheduleServiceRestart();
+  });
+
+  bot.callbackQuery("act:ps", async (ctx) => {
+    await ctx.answerCallbackQuery("🔄 جاري تحديث العمليات...");
+    try {
+      const v = await buildProcessesView();
+      await ctx.editMessageText(v.text, { parse_mode: "HTML", reply_markup: v.reply_markup }).catch(() =>
+        ctx.reply(v.text, { parse_mode: "HTML", reply_markup: v.reply_markup })
+      );
+    } catch (e: any) {
+      await ctx.reply(`⚠️ تعذّر عرض العمليات:\n<code>${esc(truncate(e?.message ?? String(e), 250))}</code>`, { parse_mode: "HTML" });
+    }
+  });
+
+  bot.callbackQuery(/^act:kill:(\d+)$/, async (ctx) => {
+    const pid = Number(ctx.match[1]);
+    try {
+      await killProcessByPid(pid);
+      await ctx.answerCallbackQuery(`🛑 تم إيقاف ${pid}`);
+      const v = await buildProcessesView();
+      await ctx.editMessageText(v.text, { parse_mode: "HTML", reply_markup: v.reply_markup }).catch(() => {});
+    } catch (e: any) {
+      await ctx.answerCallbackQuery("⚠️ فشل الإيقاف");
+      await ctx.reply(`⚠️ تعذّر إيقاف العملية ${pid}:\n<code>${esc(truncate(e?.message ?? String(e), 220))}</code>`, { parse_mode: "HTML" });
+    }
+  });
+
+  bot.callbackQuery(/^act:fsend:(\d+)$/, async (ctx) => {
+    const full = findCache.get(ctx.match[1]);
+    if (!full) return void (await ctx.answerCallbackQuery("انتهت صلاحية القائمة، أعد /find"));
+    await ctx.answerCallbackQuery("📤 جاري الإرسال...");
+    await sendMediaFile(bot, ctx.chat!.id, full, "auto");
   });
 }

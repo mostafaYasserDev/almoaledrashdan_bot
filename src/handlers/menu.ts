@@ -93,6 +93,7 @@ function sysMenuView(chatId: number) {
     .text("⚙️ المهام الخلفية", "act:jobs")
     .text("📸 لقطة شاشة", "act:screenshot")
     .row()
+    .text("📊 العمليات الثقيلة (PS)", "act:ps")
     .text("🔄 إعادة تشغيل البوت", "act:restart")
     .row()
     .text("🔙 رجوع للقائمة", "menu:main")
