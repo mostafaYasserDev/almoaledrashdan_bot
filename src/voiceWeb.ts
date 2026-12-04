@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { APP_DIR, CFG, getBotName, HOME, TMP_DIR } from "./config";
+import { APP_DIR, CFG, getBotName, getOwnerName, HOME, TMP_DIR } from "./config";
 import * as oc from "./oc";
 import { ensureSession } from "./runtime";
 import { transcribe } from "./handlers/media";
-import { synthesizeSpeechResult } from "./tts";
+import * as state from "./state";
+import { synthesizeBrowserMp3 } from "./tts";
 
 type ActiveLiveServer = {
   server: ReturnType<typeof Bun.serve>;
@@ -13,6 +14,8 @@ type ActiveLiveServer = {
   token: string;
   localUrl: string;
   tunnelUrl: string | null;
+  tunnelError: string | null;
+  history: Array<{ role: "user" | "assistant"; content: string }>;
   idleTimer: ReturnType<typeof setTimeout>;
 };
 
@@ -31,21 +34,29 @@ function resolveCloudflared(): string | null {
   return null;
 }
 
-async function startCloudflaredTunnel(port: number): Promise<{ proc: ReturnType<typeof Bun.spawn>; url: string | null }> {
+async function startCloudflaredTunnel(port: number): Promise<{
+  proc: ReturnType<typeof Bun.spawn> | null;
+  url: string | null;
+  error: string | null;
+}> {
   const bin = resolveCloudflared();
-  if (!bin) return { proc: null as any, url: null };
-  const proc = Bun.spawn([bin, "tunnel", "--no-autoupdate", "--url", `http://127.0.0.1:${port}`], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const url = await new Promise<string | null>((resolve) => {
+  if (!bin) {
+    return { proc: null, url: null, error: "أداة cloudflared غير مثبتة" };
+  }
+  const proc = Bun.spawn(
+    [bin, "tunnel", "--no-autoupdate", "--protocol", "http2", "--url", `http://127.0.0.1:${port}`],
+    { stdout: "pipe", stderr: "pipe" }
+  );
+
+  let tailLogs = "";
+  const result = await new Promise<{ url: string | null; error: string | null }>((resolve) => {
     let settled = false;
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
-        resolve(null);
+        resolve({ url: null, error: "انتهت مهلة انتظار نفق cloudflared (20 ثانية)" });
       }
-    }, 10_000);
+    }, 20_000);
 
     const scanStream = async (stream: ReadableStream<Uint8Array> | null) => {
       if (!stream) return;
@@ -55,19 +66,34 @@ async function startCloudflaredTunnel(port: number): Promise<{ proc: ReturnType<
         const { done, value } = await reader.read();
         if (done) break;
         const text = dec.decode(value);
+        tailLogs = (tailLogs + text).slice(-600);
         const m = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
         if (m) {
           settled = true;
           clearTimeout(timer);
-          resolve(m[0]);
+          resolve({ url: m[0], error: null });
           break;
         }
       }
     };
     void scanStream(proc.stderr);
     void scanStream(proc.stdout);
+    void proc.exited.then((code) => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve({ url: null, error: `توقف cloudflared (${code}): ${tailLogs.trim().slice(-180)}` });
+      }
+    });
   });
-  return { proc, url };
+
+  if (!result.url) {
+    try {
+      proc.kill();
+    } catch {}
+    return { proc: null, url: null, error: result.error };
+  }
+  return { proc, url: result.url, error: null };
 }
 
 function extractAssistantText(msg: any): string {
@@ -84,7 +110,7 @@ async function waitForAssistantReply(sessionId: string, prevCount: number, timeo
   let lastText = "";
   let stableTicks = 0;
   while (Date.now() - started < timeoutMs) {
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 350));
     const msgs = await oc.getSessionMessages(sessionId).catch(() => []);
     const recent = msgs.slice(prevCount);
     const assistant = [...recent].reverse().find((m: any) => m?.info?.role === "assistant");
@@ -100,6 +126,58 @@ async function waitForAssistantReply(sessionId: string, prevCount: number, timeo
     }
   }
   return lastText;
+}
+
+async function fastGroqVoiceReply(
+  chatId: number,
+  userText: string,
+  history: Array<{ role: "user" | "assistant"; content: string }>
+): Promise<string> {
+  if (!CFG.groqKey) throw new Error("GROQ_API_KEY missing");
+  const mems = state.listMemories(chatId).slice(0, 8);
+  const memNote = mems.length ? `\nمعلومات محفوظة عن المستخدم:\n${mems.map((m) => `- ${m.content}`).join("\n")}` : "";
+  const systemPrompt = [
+    `أنت "${getBotName()}"، المساعد الشخصي لـ "${getOwnerName()}".`,
+    `شخصيتك: ${CFG.persona}.`,
+    "أنت الآن في محادثة صوتية حية ومباشرة.",
+    "أجب بالعربية الفصحى الصحيحة أو العامية المصرية الواضحة بأسلوب طبيعي ومختصر (جملتان إلى ثلاث جمل قصيرة) مناسب للاستماع.",
+    "ممنوع استخدام الرموز البرمجية أو الجداول أو اللهجة الخليجية.",
+    memNote,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const messages = [
+    { role: "system", content: systemPrompt },
+    ...history.slice(-10),
+    { role: "user", content: userText },
+  ];
+
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${CFG.groqKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "llama-3.3-70b-versatile",
+      messages,
+      temperature: 0.65,
+      max_tokens: 240,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  if (!res.ok) {
+    const err = await res.text().catch(() => "");
+    throw new Error(`Groq Chat ${res.status}: ${err.slice(0, 180)}`);
+  }
+  const j: any = await res.json();
+  const reply = String(j?.choices?.[0]?.message?.content ?? "").trim();
+  if (!reply) throw new Error("رد فارغ من Groq");
+  history.push({ role: "user", content: userText }, { role: "assistant", content: reply });
+  if (history.length > 20) history.splice(0, history.length - 20);
+  return reply;
 }
 
 export function stopLiveVoiceSession() {
@@ -118,20 +196,30 @@ export function stopLiveVoiceSession() {
 export async function startLiveVoiceSession(chatId: number): Promise<{
   localUrl: string;
   tunnelUrl: string | null;
+  tunnelError: string | null;
   token: string;
 }> {
   if (activeLive) {
     clearTimeout(activeLive.idleTimer);
     activeLive.idleTimer = setTimeout(stopLiveVoiceSession, 30 * 60_000);
+    // Retry tunnel if previous attempt failed
+    if (!activeLive.tunnelUrl) {
+      const t = await startCloudflaredTunnel(activeLive.server.port!);
+      activeLive.tunnelProc = t.proc;
+      activeLive.tunnelUrl = t.url ? `${t.url}/?token=${activeLive.token}` : null;
+      activeLive.tunnelError = t.error;
+    }
     return {
       localUrl: activeLive.localUrl,
       tunnelUrl: activeLive.tunnelUrl,
+      tunnelError: activeLive.tunnelError,
       token: activeLive.token,
     };
   }
 
   const token = randomBytes(18).toString("hex");
   const htmlTemplate = readFileSync(join(APP_DIR, "src", "voice.html"), "utf8");
+  const history: Array<{ role: "user" | "assistant"; content: string }> = [];
 
   const resetIdle = () => {
     if (!activeLive) return;
@@ -163,8 +251,11 @@ export async function startLiveVoiceSession(chatId: number): Promise<{
         try {
           const ct = req.headers.get("content-type") || "";
           let userText = "";
+          let engineMode = "fast";
+
           if (ct.includes("multipart/form-data")) {
             const form = await req.formData();
+            engineMode = String(form.get("mode") ?? "fast");
             const file = form.get("audio");
             if (file && typeof file !== "string") {
               const mime = file.type || "audio/webm";
@@ -185,22 +276,37 @@ export async function startLiveVoiceSession(chatId: number): Promise<{
           } else {
             const body: any = await req.json().catch(() => ({}));
             userText = String(body.text ?? "").trim();
+            engineMode = String(body.mode ?? "fast");
           }
 
           if (!userText) {
             return Response.json({ transcript: "", reply: "", error: "لم أتمكن من التقاط كلام واضح." }, { status: 400 });
           }
 
-          const { sessionId } = await ensureSession(chatId);
-          const before = (await oc.getSessionMessages(sessionId).catch(() => [])).length;
-          const voicePrompt = `[محادثة صوتية حية — أجب بالعربية الفصحى الصحيحة أو العامية المصرية الواضحة بأسلوب طبيعي ومختصر في جملتين أو ثلاث مناسبة للنطق الصوتي دون أكواد أو جداول أو تعبيرات خليجية]\n\n${userText}`;
-          await oc.sendPrompt(sessionId, voicePrompt);
-          const reply = (await waitForAssistantReply(sessionId, before)) || "حاضر، تمام.";
+          let reply = "";
+          let brainNotice: string | null = null;
+
+          if (engineMode === "fast" && CFG.groqKey) {
+            try {
+              reply = await fastGroqVoiceReply(chatId, userText, history);
+            } catch (e: any) {
+              console.error("Fast Groq voice failed, falling back to OpenCode:", e?.message ?? e);
+              brainNotice = `⚠️ تعذّر الوضع السريع (${String(e?.message ?? e).slice(0, 100)}) — تم التحويل إلى OpenCode.`;
+            }
+          }
+
+          if (!reply) {
+            const { sessionId } = await ensureSession(chatId);
+            const before = (await oc.getSessionMessages(sessionId).catch(() => [])).length;
+            const voicePrompt = `[محادثة صوتية حية — أجب بالعربية الفصحى الصحيحة أو العامية المصرية الواضحة بأسلوب طبيعي ومختصر في جملتين أو ثلاث مناسبة للنطق الصوتي دون أكواد أو جداول أو تعبيرات خليجية]\n\n${userText}`;
+            await oc.sendPrompt(sessionId, voicePrompt);
+            reply = (await waitForAssistantReply(sessionId, before)) || "حاضر، تمام.";
+          }
+
           let speech = null;
-          let ttsNotice: string | undefined;
+          let ttsNotice: string | null = brainNotice;
           try {
-            speech = await synthesizeSpeechResult(reply);
-            ttsNotice = speech?.notice;
+            speech = await synthesizeBrowserMp3(reply);
           } catch (ttsErr: any) {
             ttsNotice = `⚠️ تعذّر توليد صوت الخادم (${ttsErr?.message ?? String(ttsErr)}) — تم تفعيل نطق المتصفح.`;
           }
@@ -211,7 +317,7 @@ export async function startLiveVoiceSession(chatId: number): Promise<{
             audioBase64: speech ? speech.buffer.toString("base64") : null,
             mimeType: speech?.mimeType ?? null,
             engine: speech?.engine ?? null,
-            notice: ttsNotice ?? null,
+            notice: ttsNotice,
           });
         } catch (e: any) {
           return Response.json({ error: e?.message ?? String(e) }, { status: 500 });
@@ -234,17 +340,19 @@ export async function startLiveVoiceSession(chatId: number): Promise<{
   });
 
   const localUrl = `http://127.0.0.1:${server.port}/?token=${token}`;
-  const { proc: tunnelProc, url: rawTunnel } = await startCloudflaredTunnel(server.port!);
-  const tunnelUrl = rawTunnel ? `${rawTunnel}/?token=${token}` : null;
+  const t = await startCloudflaredTunnel(server.port!);
+  const tunnelUrl = t.url ? `${t.url}/?token=${token}` : null;
 
   activeLive = {
     server,
-    tunnelProc: tunnelProc ?? null,
+    tunnelProc: t.proc,
     token,
     localUrl,
     tunnelUrl,
+    tunnelError: t.error,
+    history,
     idleTimer: setTimeout(stopLiveVoiceSession, 30 * 60_000),
   };
 
-  return { localUrl, tunnelUrl, token };
+  return { localUrl, tunnelUrl, tunnelError: t.error, token };
 }

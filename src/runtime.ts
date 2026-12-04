@@ -103,7 +103,7 @@ export async function runPrompt(
     }
 
     const chatRow = state.getChat(chatId);
-    const vMode = chatRow?.voice_mode ?? 1;
+    const vMode = chatRow?.voice_mode ?? 0;
     const wantsVoice = vMode === 2 || (vMode === 1 && Boolean(opts?.isVoiceInput));
 
     let promptToSend = text;
@@ -132,7 +132,7 @@ export async function runPrompt(
       activeTurns.delete(sessionId);
       fallbackTried.delete(sessionId);
       const row = state.getChat(chatId);
-      const curMode = row?.voice_mode ?? 1;
+      const curMode = row?.voice_mode ?? 0;
       const shouldSpeak = curMode === 2 || (curMode === 1 && Boolean(opts?.isVoiceInput));
       if (shouldSpeak && finalText && finalText.trim()) {
         void synthesizeSpeechResult(finalText)

@@ -296,7 +296,7 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
       `الوكيل: <code>${esc(row?.agent || CFG.defaultAgent)}</code>`,
       `المجلد: <code>${esc(row?.workdir || CFG.workdir)}</code>`,
       `الجلسة: <code>${sid ? esc(sid.slice(0, 18)) + "…" : "—"}</code>`,
-      `الرد الصوتي: ${(row?.voice_mode ?? 1) === 2 ? "دائماً 🔊" : (row?.voice_mode ?? 1) === 0 ? "مغلق 🔇" : "تلقائي مع الفويس 🎙️"}`,
+      `الرد الصوتي: ${(row?.voice_mode ?? 0) === 2 ? "دائماً 🔊" : (row?.voice_mode ?? 0) === 1 ? "عند الفويس فقط 🎙️" : "مغلق 🔇 (نص فقط)"}`,
       `مشغول: ${busy ? "نعم ⏳" : "لا ✅"}`,
       `الطابور: ${queues.get(ctx.chat.id)?.length ?? 0}`,
     ];
@@ -339,21 +339,52 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
   bot.command("voice", async (ctx) => {
     const arg = (ctx.match ?? "").trim().toLowerCase();
     const row = state.getChat(ctx.chat.id);
-    const cur = row?.voice_mode ?? 1;
+    const cur = row?.voice_mode ?? 0;
     let next: number;
-    if (arg === "auto" || arg === "تلقائي") next = 1;
+    if (arg === "auto" || arg === "تلقائي" || arg === "voice") next = 1;
     else if (arg === "on" || arg === "تشغيل" || arg === "always") next = 2;
     else if (arg === "off" || arg === "إيقاف") next = 0;
-    else next = cur === 1 ? 2 : cur === 2 ? 0 : 1;
+    else next = cur === 0 ? 1 : cur === 1 ? 2 : 0;
     state.upsertChat(ctx.chat.id, { voice_mode: next });
     const msg =
       next === 2
-        ? "🔊 تمام، من دلوقتي هرد عليك بريكورد على كل رسالة!"
+        ? "🔊 <b>الرد الصوتي: دائماً</b>\nسأرسل لك ريكورد صوتي مع كل رد (نص أو فويس)."
         : next === 1
-          ? "🎙️ تمام، الوضع التلقائي شغّال: لو بعتّلي فويس هرد عليك بريكورد، ولو نص هرد نص."
-          : "🔇 تمام، هنكتفي بالرسائل المكتوبة.";
-    await ctx.reply(msg);
+          ? "🎙️ <b>الرد الصوتي: عند الفويس فقط</b>\nإذا أرسلت لي فويس سأرد عليك بريكورد، وإذا أرسلت نصاً سأرد بنص فقط."
+          : "🔇 <b>الرد الصوتي: مغلق</b>\nسنكتفي بالرسائل النصية فقط (ويمكنك تغييره في أي وقت عبر /voice).";
+    await ctx.reply(msg, { parse_mode: "HTML" });
   });
+
+async function launchLiveVoiceWithFeedback(ctx: Context, chatId: number) {
+  const loadingMsg = await ctx.reply("⏳ جاري تشغيل خادم المحادثة الصوتية وتجهيز النفق الآمن (HTTPS)…");
+  try {
+    const res = await startLiveVoiceSession(chatId);
+    const lines = [
+      "<b>🎙️ جلسة المحادثة الصوتية الحية جاهزة</b>",
+      "━━━━━━━━━━━━━━━",
+      res.tunnelUrl
+        ? `📱 <b>للهاتف أو أي جهاز (HTTPS):</b>\n${esc(res.tunnelUrl)}`
+        : `⚠️ <b>تعذّر إنشاء نفق الهاتف (HTTPS):</b> ${esc(res.tunnelError || "غير متاح")}`,
+      "",
+      `💻 <b>على نفس الجهاز (localhost):</b>\n<code>${esc(res.localUrl)}</code>`,
+    ];
+    const kb = new InlineKeyboard().text("⏹️ إيقاف الجلسة الحية", "act:stop_livevoice");
+    await ctx.api
+      .editMessageText(chatId, loadingMsg.message_id, lines.join("\n"), {
+        parse_mode: "HTML",
+        reply_markup: kb,
+        link_preview_options: { is_disabled: true },
+      })
+      .catch(() =>
+        ctx.reply(lines.join("\n"), { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } })
+      );
+  } catch (e: any) {
+    const errText = `⚠️ تعذّر تشغيل المحادثة الحية:\n<code>${esc(truncate(e?.message ?? String(e), 300))}</code>`;
+    await ctx.api
+      .editMessageText(chatId, loadingMsg.message_id, errText, { parse_mode: "HTML" })
+      .catch(() => ctx.reply(errText, { parse_mode: "HTML" }));
+  }
+}
 
   bot.command("livevoice", async (ctx) => {
     const arg = (ctx.match ?? "").trim().toLowerCase();
@@ -361,23 +392,7 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
       const stopped = stopLiveVoiceSession();
       return void (await ctx.reply(stopped ? "⏹️ تم إيقاف جلسة المحادثة الصوتية الحية." : "لا توجد جلسة محادثة حية شغالة حالياً."));
     }
-    await ctx.replyWithChatAction("typing");
-    try {
-      const res = await startLiveVoiceSession(ctx.chat.id);
-      const lines = [
-        "<b>🎙️ جلسة المحادثة الصوتية الحية جاهزة</b>",
-        "",
-        res.tunnelUrl
-          ? `📱 <b>للهاتف أو أي جهاز (HTTPS):</b>\n${esc(res.tunnelUrl)}`
-          : "📱 <i>لتشغيل الميكروفون على الهاتف من خارج الجهاز، ثبّت cloudflared ليتم إنشاء رابط HTTPS تلقائياً.</i>",
-        "",
-        `💻 <b>على نفس الجهاز (localhost):</b>\n<code>${esc(res.localUrl)}</code>`,
-      ];
-      const kb = new InlineKeyboard().text("⏹️ إيقاف الجلسة الحية", "act:stop_livevoice");
-      await ctx.reply(lines.join("\n"), { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } });
-    } catch (e: any) {
-      await ctx.reply(`⚠️ تعذّر تشغيل المحادثة الحية: ${esc(e?.message ?? String(e))}`, { parse_mode: "HTML" });
-    }
+    await launchLiveVoiceWithFeedback(ctx, ctx.chat.id);
   });
 
   bot.command("update", async (ctx) => {
@@ -740,23 +755,8 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
   });
 
   bot.callbackQuery("act:livevoice", async (ctx) => {
-    await ctx.answerCallbackQuery("🎙️ جاري تجهيز الجلسة الحية...");
-    try {
-      const res = await startLiveVoiceSession(ctx.chat!.id);
-      const lines = [
-        "<b>🎙️ جلسة المحادثة الصوتية الحية جاهزة</b>",
-        "",
-        res.tunnelUrl
-          ? `📱 <b>للهاتف أو أي جهاز (HTTPS):</b>\n${esc(res.tunnelUrl)}`
-          : "📱 <i>افتح الرابط التالي على نفس الجهاز:</i>",
-        "",
-        `💻 <b>على نفس الجهاز:</b>\n<code>${esc(res.localUrl)}</code>`,
-      ];
-      const kb = new InlineKeyboard().text("⏹️ إيقاف الجلسة الحية", "act:stop_livevoice");
-      await ctx.reply(lines.join("\n"), { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } });
-    } catch (e: any) {
-      await ctx.reply(`⚠️ تعذّر تشغيل المحادثة الحية: ${esc(e?.message ?? String(e))}`, { parse_mode: "HTML" });
-    }
+    await ctx.answerCallbackQuery("⏳ جاري التجهيز...");
+    await launchLiveVoiceWithFeedback(ctx, ctx.chat!.id);
   });
 
   bot.callbackQuery("act:stop_livevoice", async (ctx) => {

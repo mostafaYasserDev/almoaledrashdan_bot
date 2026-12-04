@@ -7,16 +7,16 @@ import { isContactEnabled, setContactEnabled } from "./contact";
 import { clearPendingInput } from "./groupMenu";
 
 function voiceModeLabel(mode?: number | null): string {
-  if (mode === 2) return "🔊 الصوت: دائماً";
-  if (mode === 0) return "🔇 الصوت: مغلق";
-  return "🎙️ الصوت: تلقائي";
+  if (mode === 2) return "🔊 الرد الصوتي: دائماً";
+  if (mode === 1) return "🎙️ الرد الصوتي: عند الفويس";
+  return "🔇 الرد الصوتي: مغلق";
 }
 
 function mainMenuView(chatId?: number) {
   const row = chatId ? state.getChat(chatId) : null;
   const unread = state.countUniqueGuests(true);
   const rems = chatId ? state.listReminders(chatId).length : 0;
-  const vLabel = voiceModeLabel(row?.voice_mode ?? 1);
+  const vLabel = voiceModeLabel(row?.voice_mode ?? 0);
   const model = shortModel(row?.model || CFG.defaultModel);
 
   const kb = new InlineKeyboard()
@@ -46,7 +46,7 @@ function mainMenuView(chatId?: number) {
 
 function aiMenuView(chatId: number) {
   const row = state.getChat(chatId);
-  const voiceLabel = voiceModeLabel(row?.voice_mode ?? 1);
+  const voiceLabel = voiceModeLabel(row?.voice_mode ?? 0);
   const tMode = state.getTranscriptMode(chatId);
   const tLabel =
     tMode === "folded" ? "📝 التفريغ: مطوي" : tMode === "silent" ? "📝 التفريغ: صامت" : "📝 التفريغ: ظاهر";
@@ -74,6 +74,7 @@ function aiMenuView(chatId: number) {
       `الموديل: <code>${esc(row?.model || CFG.defaultModel)}</code>`,
       `الوكيل: <code>${esc(row?.agent || CFG.defaultAgent)}</code>`,
       `الوضع الصوتي: ${voiceLabel}`,
+      `💡 <i>الرد الصوتي يحدد متى يرد البوت بريكورد: (مغلق = نص فقط، عند الفويس = يرد بريكورد على الفويسات، دائماً = ريكورد لكل رد).</i>`,
     ].join("\n"),
     reply_markup: kb,
   };
@@ -215,17 +216,17 @@ export function registerMenu(bot: Bot, onRestart?: () => void) {
 
   bot.callbackQuery("act:voice", async (ctx) => {
     const row = state.getChat(ctx.chat!.id);
-    const cur = row?.voice_mode ?? 1;
-    const next = cur === 1 ? 2 : cur === 2 ? 0 : 1;
+    const cur = row?.voice_mode ?? 0;
+    const next = cur === 0 ? 1 : cur === 1 ? 2 : 0;
     state.upsertChat(ctx.chat!.id, { voice_mode: next });
     const v = aiMenuView(ctx.chat!.id);
     await ctx.editMessageText(v.text, { parse_mode: "HTML", reply_markup: v.reply_markup }).catch(() => {});
     const msg =
       next === 2
-        ? "🔊 الصوت: دائماً (يرد بصوت على كل رسالة)"
+        ? "🔊 الرد الصوتي: دائماً (ريكورد لكل رسالة)"
         : next === 1
-          ? "🎙️ الصوت: تلقائي (يرد بريكورد على الفويس)"
-          : "🔇 تم إغلاق الرد الصوتي";
+          ? "🎙️ الرد الصوتي: عند الفويس فقط (ريكورد عند إرسال فويس)"
+          : "🔇 الرد الصوتي: مغلق (رسائل نصية فقط)";
     await ctx.answerCallbackQuery(msg);
   });
 
