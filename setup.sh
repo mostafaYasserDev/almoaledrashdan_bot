@@ -34,8 +34,20 @@ fi
 
 if ! command -v opencode >/dev/null 2>&1; then
   echo "🧠 OpenCode غير مثبت — جاري تثبيته تلقائياً..."
-  curl -fsSL https://opencode.ai/install | bash || bun install -g opencode-ai || true
-  export PATH="$HOME/.opencode/bin:$HOME/.bun/bin:$PATH"
+  curl -fsSL https://opencode.ai/install | bash || true
+  export PATH="$HOME/.opencode/bin:$HOME/.bun/bin:$HOME/.npm-global/bin:$PATH"
+  if ! command -v opencode >/dev/null 2>&1; then
+    bun install -g opencode-ai >/dev/null 2>&1 || true
+  fi
+  if ! command -v opencode >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
+    npm install -g opencode-ai >/dev/null 2>&1 || true
+  fi
+  if ! command -v opencode >/dev/null 2>&1 && command -v brew >/dev/null 2>&1; then
+    brew install sst/tap/opencode >/dev/null 2>&1 || true
+  fi
+  if ! command -v opencode >/dev/null 2>&1; then
+    echo "⚠️ تعذّر تثبيت OpenCode تلقائياً. ثبّته يدوياً عبر: curl -fsSL https://opencode.ai/install | bash"
+  fi
 fi
 
 echo "📥 جاري تثبيت المكتبات..."

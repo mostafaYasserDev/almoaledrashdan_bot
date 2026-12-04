@@ -125,9 +125,16 @@ async function buildSessionsView(chatId: number) {
   const kb = new InlineKeyboard();
   for (const s of list) {
     const mark = s.id === cur ? "✅ " : "";
-    kb.text(`${mark}${truncate(s.title || s.id, 38)}`, `s:${s.id}`).row();
+    const localTitle = state.metaGet(`session_title:${s.id}`);
+    const displayTitle =
+      s.title && !s.title.startsWith("تليجرام ") ? s.title : localTitle || s.title || s.id;
+    kb.text(`${mark}${truncate(displayTitle, 38)}`, `s:${s.id}`).row();
   }
-  kb.text("🔄 تحديث", "act:sessions").text("🔙 رجوع", "menu:ai");
+  kb.text("🔄 تحديث", "act:sessions")
+    .row()
+    .text("🔙 رجوع للقائمة", "menu:ai")
+    .row()
+    .text("✖️ إغلاق", "menu:close");
   return {
     text: list.length ? "<b>📜 الجلسات السابقة</b>\nاختار جلسة للتبديل:" : "مفيش جلسات حالياً.",
     reply_markup: kb,

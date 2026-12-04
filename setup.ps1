@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 $RepoUrl = "https://github.com/mostafaYasserDev/almoaledrashdan_bot.git"
 $TargetDir = Join-Path $env:USERPROFILE "almoaledrashdan_bot"
@@ -30,12 +30,35 @@ if (-not (Get-Command bun -ErrorAction SilentlyContinue)) {
   $env:Path = "$env:USERPROFILE\.bun\bin;$env:Path"
 }
 
+$bunBin = Join-Path $env:USERPROFILE ".bun\bin"
+$ocBin = Join-Path $env:USERPROFILE ".opencode\bin"
+$userPath = [System.Environment]::GetEnvironmentVariable("Path", "User")
+$changedPath = $false
+foreach ($p in @($bunBin, $ocBin)) {
+  if ($userPath -notlike "*$p*") {
+    $userPath = if ($userPath) { "$p;$userPath" } else { $p }
+    $changedPath = $true
+  }
+}
+if ($changedPath) {
+  [System.Environment]::SetEnvironmentVariable("Path", $userPath, "User")
+}
+$env:Path = "$bunBin;$ocBin;$env:LOCALAPPDATA\Programs\OpenCode;$env:Path"
+
 if (-not (Get-Command opencode -ErrorAction SilentlyContinue)) {
   Write-Host "OpenCode غير مثبت — جاري تثبيته تلقائياً..." -ForegroundColor Yellow
-  try {
-    bun install -g opencode-ai
-  } catch {
-    Write-Host "تعذر تثبيت OpenCode تلقائياً، يمكنك تثبيته لاحقاً من opencode.ai" -ForegroundColor Yellow
+  if (Get-Command winget -ErrorAction SilentlyContinue) {
+    try { winget install --id SST.opencode -e --source winget --accept-package-agreements --accept-source-agreements } catch {}
+  }
+  $env:Path = "$bunBin;$ocBin;$env:LOCALAPPDATA\Programs\OpenCode;$env:Path"
+  if (-not (Get-Command opencode -ErrorAction SilentlyContinue)) {
+    try { bun install -g opencode-ai } catch {}
+  }
+  if (-not (Get-Command opencode -ErrorAction SilentlyContinue) -and (Get-Command npm -ErrorAction SilentlyContinue)) {
+    try { npm install -g opencode-ai } catch {}
+  }
+  if (-not (Get-Command opencode -ErrorAction SilentlyContinue)) {
+    Write-Host "تعذّر تثبيت OpenCode تلقائياً — يمكنك تثبيته يدوياً من https://opencode.ai ثم إعادة تشغيل البوت." -ForegroundColor Yellow
   }
 }
 

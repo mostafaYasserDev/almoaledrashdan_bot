@@ -42,15 +42,20 @@ function findCli(): string | null {
   const candidates =
     process.platform === "win32"
       ? [
-          join(HOME, ".bun/bin/opencode.exe"),
           join(HOME, ".opencode/bin/opencode.exe"),
+          join(HOME, ".opencode/bin/opencode.cmd"),
+          join(HOME, ".bun/bin/opencode.exe"),
           join(process.env.APPDATA || "", "npm/opencode.cmd"),
+          join(process.env.LOCALAPPDATA || "", "Programs/OpenCode/opencode.exe"),
+          join(process.env.LOCALAPPDATA || "", "Programs/OpenCode/opencode-cli.exe"),
         ]
       : [
           join(HOME, ".opencode/bin/opencode"),
           join(HOME, ".bun/bin/opencode"),
           join(HOME, ".local/bin/opencode"),
+          join(HOME, ".npm-global/bin/opencode"),
           "/usr/local/bin/opencode",
+          "/usr/bin/opencode",
           "/opt/homebrew/bin/opencode",
           "/opt/OpenCode/opencode",
         ];
@@ -67,16 +72,21 @@ export async function startService(): Promise<boolean> {
     const cli = findCli();
     if (!cli) return false;
     try {
+      const extraPath =
+        process.platform === "win32"
+          ? `${join(HOME, ".opencode\\bin")};${join(HOME, ".bun\\bin")};${process.env.PATH || ""}`
+          : `${join(HOME, ".opencode/bin")}:${join(HOME, ".bun/bin")}:${join(HOME, ".local/bin")}:/opt/homebrew/bin:${process.env.PATH || ""}`;
       const proc = Bun.spawn([cli, "service", "start"], {
         stdin: "ignore",
         stdout: "ignore",
         stderr: "ignore",
+        env: { ...process.env, PATH: extraPath },
       });
       const timer = setTimeout(() => {
         try {
           proc.kill();
         } catch {}
-      }, 30_000);
+      }, 20_000);
       const code = await proc.exited;
       clearTimeout(timer);
       return code === 0;
@@ -91,17 +101,43 @@ export async function startService(): Promise<boolean> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+async function pingSvc(s: Svc): Promise<boolean> {
+  try {
+    const auth = "Basic " + Buffer.from(`opencode:${s.password}`).toString("base64");
+    const res = await fetch(s.url + "/api/session?limit=1", {
+      headers: { Authorization: auth },
+      signal: AbortSignal.timeout(2000),
+    });
+    return res.status < 500;
+  } catch {
+    return false;
+  }
+}
+
 export async function svc(force = false): Promise<Svc> {
   if (!force && cached && Date.now() - cached.at < 15000) return cached.svc;
   let s = readSvc();
-  if (!s) {
-    await startService();
-    await sleep(1500);
-    s = readSvc();
+  if (s && (await pingSvc(s))) {
+    cached = { svc: s, at: Date.now() };
+    return s;
   }
-  if (!s) throw new Error("خدمة OpenCode مش شغالة ومقدرتش أبدأها");
-  cached = { svc: s, at: Date.now() };
-  return s;
+
+  // Either service.json is missing or stale from before a reboot -> start & poll up to 10s
+  cached = null;
+  await startService();
+  for (let i = 0; i < 20; i++) {
+    await sleep(500);
+    s = readSvc();
+    if (s && (await pingSvc(s))) {
+      cached = { svc: s, at: Date.now() };
+      return s;
+    }
+  }
+
+  if (!findCli()) {
+    throw new Error("برنامج OpenCode غير مثبت أو غير موجود في PATH. ثبّته من https://opencode.ai ثم أعد تشغيل البوت.");
+  }
+  throw new Error("تعذّر الاتصال بخدمة OpenCode (ECONNREFUSED) رغم محاولة تشغيلها تلقائياً.");
 }
 
 export async function api<T = any>(path: string, init: RequestInit = {}, retry = true, timeoutMs = 15_000): Promise<T> {
@@ -160,6 +196,14 @@ export async function createSession(opts: {
 export async function getSession(id: string): Promise<OcSession> {
   const r = await api<{ data: OcSession }>(`/api/session/${encodeURIComponent(id)}`);
   return r.data;
+}
+
+export async function renameSession(sessionId: string, title: string) {
+  return api(`/api/session/${encodeURIComponent(sessionId)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title }),
+  });
 }
 
 export async function getSessionMessages(id: string): Promise<any[]> {

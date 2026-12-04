@@ -15,6 +15,7 @@ export const permIndex = new Map<string, { sessionID: string; requestID: string;
 export const notifiedJobs = new Set<string>();
 export const fallbackTried = new Map<string, string[]>();
 export const injectedSessions = new Set<string>();
+const titledSessions = new Set<string>();
 const notifiedTtsNotices = new Set<string>();
 
 const chatLocks = new Map<number, Promise<void>>();
@@ -67,6 +68,57 @@ export async function ensureSession(chatId: number) {
   return { sessionId: s.id, model, agent, workdir, isNew: true };
 }
 
+export async function generateSmartTitle(rawPrompt: string): Promise<string> {
+  const clean = rawPrompt
+    .replace(/\[[\s\S]*?\]/g, " ")
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) return "محادثة جديدة";
+  const fallback = truncate(clean.split(" ").slice(0, 6).join(" "), 38);
+  if (!CFG.groqKey) return fallback;
+  try {
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${CFG.groqKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "llama-3.1-8b-instant",
+        temperature: 0.2,
+        max_tokens: 28,
+        messages: [
+          {
+            role: "system",
+            content:
+              "لخّص طلب المستخدم التالي في عنوان قصير جداً وواضح من 3 إلى 5 كلمات فقط (بنفس لغة الطلب)، بدون علامات تنصيص أو نقاط أو شرح.",
+          },
+          { role: "user", content: clean.slice(0, 300) },
+        ],
+      }),
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) return fallback;
+    const j: any = await res.json();
+    const title = String(j?.choices?.[0]?.message?.content ?? "")
+      .replace(/["'«»\n]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return title ? truncate(title, 42) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+async function ensureSmartSessionTitle(sessionId: string, userText: string) {
+  if (titledSessions.has(sessionId)) return;
+  titledSessions.add(sessionId);
+  if (state.metaGet(`session_title:${sessionId}`)) return;
+  const title = await generateSmartTitle(userText);
+  state.metaSet(`session_title:${sessionId}`, title);
+  await oc.renameSession(sessionId, title).catch(() => {});
+}
 export async function drainQueue(bot: Bot, chatId: number) {
   const q = queues.get(chatId);
   if (!q?.length) return;
@@ -124,6 +176,7 @@ export async function runPrompt(
     }
 
     state.upsertChat(chatId, { last_prompt: text });
+    void ensureSmartSessionTitle(sessionId, text).catch(() => {});
     console.log("prompt", chatId, sessionId, JSON.stringify(text.slice(0, 80)));
     const turn = new Turn(bot.api, chatId, sessionId);
     if (opts?.transcript) {
