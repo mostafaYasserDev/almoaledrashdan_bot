@@ -142,6 +142,7 @@ export async function startLiveVoiceSession(chatId: number): Promise<{
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
+    idleTimeout: 120,
     async fetch(req) {
       const url = new URL(req.url);
       const qToken = url.searchParams.get("token") || req.headers.get("x-voice-token") || "";
@@ -166,10 +167,18 @@ export async function startLiveVoiceSession(chatId: number): Promise<{
             const form = await req.formData();
             const file = form.get("audio");
             if (file && typeof file !== "string") {
+              const mime = file.type || "audio/webm";
+              const ext = mime.includes("mp4") || mime.includes("m4a")
+                ? ".mp4"
+                : mime.includes("ogg")
+                  ? ".ogg"
+                  : mime.includes("wav")
+                    ? ".wav"
+                    : ".webm";
               const arr = Buffer.from(await file.arrayBuffer());
-              tmpAudioPath = join(TMP_DIR, `live-${Date.now()}.webm`);
+              tmpAudioPath = join(TMP_DIR, `live-${Date.now()}${ext}`);
               writeFileSync(tmpAudioPath, arr);
-              userText = await transcribe(tmpAudioPath, "voice.webm", file.type || "audio/webm");
+              userText = await transcribe(tmpAudioPath, `voice${ext}`, mime);
             } else {
               userText = String(form.get("text") ?? "").trim();
             }
@@ -184,7 +193,7 @@ export async function startLiveVoiceSession(chatId: number): Promise<{
 
           const { sessionId } = await ensureSession(chatId);
           const before = (await oc.getSessionMessages(sessionId).catch(() => [])).length;
-          const voicePrompt = `[محادثة صوتية حية — أجب بالعربية بأسلوب طبيعي ومختصر في جملتين أو ثلاث مناسبة للنطق الصوتي دون أكواد أو جداول]\n\n${userText}`;
+          const voicePrompt = `[محادثة صوتية حية — أجب بالعربية الفصحى الصحيحة أو العامية المصرية الواضحة بأسلوب طبيعي ومختصر في جملتين أو ثلاث مناسبة للنطق الصوتي دون أكواد أو جداول أو تعبيرات خليجية]\n\n${userText}`;
           await oc.sendPrompt(sessionId, voicePrompt);
           const reply = (await waitForAssistantReply(sessionId, before)) || "حاضر، تمام.";
           let speech = null;

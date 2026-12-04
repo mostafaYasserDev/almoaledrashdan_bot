@@ -118,7 +118,7 @@ export async function runPrompt(
       promptToSend = [voiceHint, memBlock, text].filter(Boolean).join("\n\n");
     }
     if (wantsVoice) {
-      promptToSend = `[ملاحظة: سيتم إرسال ردك كرسالة صوتية (ريكورد) — اجعل الأسلوب طبيعياً ومختصراً ومناسباً للاستماع دون جداول معقدة.]\n\n${promptToSend}`;
+      promptToSend = `[ملاحظة: سيتم إرسال ردك كرسالة صوتية — اكتب بالعربية الفصحى الصحيحة أو العامية المصرية الواضحة بأسلوب طبيعي ومختصر مناسب للاستماع، وتجنب أي تعبيرات خليجية أو جداول معقدة.]\n\n${promptToSend}`;
     }
 
     state.upsertChat(chatId, { last_prompt: text });

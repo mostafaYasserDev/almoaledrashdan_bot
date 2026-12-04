@@ -214,15 +214,16 @@ async function transcodeToOggOpus(ffmpegPath: string, buffers: Buffer[], inputEx
   }
 }
 
-/** Synthesize Arabic speech with Groq Orpheus -> Google TTS / Edge TTS fallback, returning actionable notices on errors. */
+/** Synthesize Arabic speech: clean Fusha (Google TTS) or Egyptian (Edge ar-EG) by default; Saudi Groq Orpheus only if TTS_STYLE=saudi. */
 export async function synthesizeSpeechResult(mdText: string, voice = CFG.ttsVoice || "abdullah"): Promise<SpeechResult | null> {
   const clean = prepareSpeechText(mdText);
   if (!clean) return null;
 
   const ffmpeg = resolveFfmpeg();
+  const style = CFG.ttsStyle || "fusha";
   let notice: string | undefined;
 
-  if (CFG.groqKey) {
+  if (style === "saudi" && CFG.groqKey) {
     try {
       const chunks = splitSpeechChunks(clean, 185);
       const wavs = await synthesizeGroqChunks(chunks, voice);
@@ -238,41 +239,59 @@ export async function synthesizeSpeechResult(mdText: string, voice = CFG.ttsVoic
     } catch (e: any) {
       const msg = String(e?.message ?? e);
       console.error("Groq Orpheus TTS failed:", msg);
-      if (msg.includes("terms acceptance")) {
-        notice = `⚠️ لتفعيل الصوت الطبيعي (Groq Orpheus)، افتح الرابط واضغط <b>Accept Terms</b> لمرة واحدة:\n${GROQ_TERMS_URL}`;
-      } else {
-        notice = `⚠️ تعذّر توليد صوت Groq (${msg.slice(0, 120)}) — تم التحويل للمحرك الاحتياطي.`;
-      }
+      notice = msg.includes("terms acceptance")
+        ? `⚠️ لتفعيل صوت Groq Orpheus، افتح الرابط واضغط <b>Accept Terms</b> لمرة واحدة:\n${GROQ_TERMS_URL}`
+        : `⚠️ تعذّر صوت Groq (${msg.slice(0, 120)}) — تم التحويل للفصحى.`;
     }
-  } else {
-    notice = "⚠️ مفتاح GROQ_API_KEY غير مضبوط — تم استخدام المحرك الصوتي الاحتياطي.";
   }
 
-  // Fast, reliable HTTP fallback (Google TTS) -> OGG/Opus
-  try {
+  const tryEdge = async (): Promise<SpeechResult | null> => {
+    const mp3 = await synthesizeEdgeMp3(clean);
+    if (!mp3.length) return null;
+    if (ffmpeg) {
+      try {
+        const ogg = await transcodeToOggOpus(ffmpeg, [mp3], "mp3");
+        return { file: new InputFile(ogg, "reply.ogg"), isVoiceNote: true, mimeType: "audio/ogg", buffer: ogg, engine: "edge-tts", notice };
+      } catch {}
+    }
+    return { file: new InputFile(mp3, "reply.mp3"), isVoiceNote: false, mimeType: "audio/mpeg", buffer: mp3, engine: "edge-tts", notice };
+  };
+
+  const tryGoogleFusha = async (): Promise<SpeechResult | null> => {
     const mp3s = await synthesizeGoogleTtsMp3(clean);
-    if (mp3s.length) {
-      if (ffmpeg) {
-        const ogg = await transcodeToOggOpus(ffmpeg, mp3s, "mp3");
-        return { file: new InputFile(ogg, "reply.ogg"), isVoiceNote: true, mimeType: "audio/ogg", buffer: ogg, engine: "google-tts", notice };
-      }
-      const merged = Buffer.concat(mp3s);
-      return { file: new InputFile(merged, "reply.mp3"), isVoiceNote: false, mimeType: "audio/mpeg", buffer: merged, engine: "google-tts", notice };
+    if (!mp3s.length) return null;
+    if (ffmpeg) {
+      const ogg = await transcodeToOggOpus(ffmpeg, mp3s, "mp3");
+      return { file: new InputFile(ogg, "reply.ogg"), isVoiceNote: true, mimeType: "audio/ogg", buffer: ogg, engine: "google-tts", notice };
     }
-  } catch (e: any) {
-    console.error("Google TTS fallback failed:", e?.message ?? e);
+    const merged = Buffer.concat(mp3s);
+    return { file: new InputFile(merged, "reply.mp3"), isVoiceNote: false, mimeType: "audio/mpeg", buffer: merged, engine: "google-tts", notice };
+  };
+
+  if (style === "egyptian") {
+    try {
+      const edge = await tryEdge();
+      if (edge) return edge;
+    } catch (e: any) {
+      console.error("Edge Egyptian TTS failed, falling back to Google Fusha:", e?.message ?? e);
+    }
+    try {
+      const gf = await tryGoogleFusha();
+      if (gf) return gf;
+    } catch (e: any) {
+      console.error("Google Fusha fallback failed:", e?.message ?? e);
+    }
+    return null;
   }
 
-  // Secondary fallback: Edge TTS
-  const mp3 = await synthesizeEdgeMp3(clean);
-  if (!mp3.length) return null;
-  if (ffmpeg) {
-    try {
-      const ogg = await transcodeToOggOpus(ffmpeg, [mp3], "mp3");
-      return { file: new InputFile(ogg, "reply.ogg"), isVoiceNote: true, mimeType: "audio/ogg", buffer: ogg, engine: "edge-tts", notice };
-    } catch {}
+  // Default: Fusha (Google TTS) -> Edge Egyptian fallback
+  try {
+    const gf = await tryGoogleFusha();
+    if (gf) return gf;
+  } catch (e: any) {
+    console.error("Google Fusha TTS failed, falling back to Edge TTS:", e?.message ?? e);
   }
-  return { file: new InputFile(mp3, "reply.mp3"), isVoiceNote: false, mimeType: "audio/mpeg", buffer: mp3, engine: "edge-tts", notice };
+  return tryEdge();
 }
 
 export async function synthesizeArabicVoice(mdText: string): Promise<InputFile | null> {
