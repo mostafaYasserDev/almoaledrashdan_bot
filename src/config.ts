@@ -75,3 +75,7 @@ export function getBotName(): string {
 export function getOwnerName(): string {
   return CFG.ownerName || "صاحب البوت";
 }
+
+export function setTtsStyle(style: "fusha" | "egyptian" | "saudi") {
+  CFG.ttsStyle = style;
+}

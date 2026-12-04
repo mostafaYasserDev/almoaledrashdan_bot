@@ -1,6 +1,6 @@
 import { InlineKeyboard, InputFile, type Bot, type Context } from "grammy";
 import { statSync } from "node:fs";
-import { CFG, getBotName } from "../config";
+import { CFG, getBotName, setTtsStyle } from "../config";
 import { esc, truncate } from "../format";
 import { clearParked, parkedUntil, shortModel, unpark } from "../models";
 import * as oc from "../oc";
@@ -12,7 +12,6 @@ import { buildFilesView } from "./files";
 import { exitLiveChat } from "./contact";
 import { buildGroupPanel, clearPendingInput } from "./groupMenu";
 import { isChatAdmin } from "./groups";
-import { startLiveVoiceSession, stopLiveVoiceSession } from "../voiceWeb";
 import { applyUpdate, checkForUpdates, scheduleServiceRestart } from "../updater";
 
 function buildHelpText(): string {
@@ -338,6 +337,14 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
 
   bot.command("voice", async (ctx) => {
     const arg = (ctx.match ?? "").trim().toLowerCase();
+    if (arg === "fusha" || arg === "فصحى") {
+      setTtsStyle("fusha");
+      return void (await ctx.reply("🗣️ تم ضبط نطق الريكوردات على <b>العربية الفصحى الواضحة</b>.", { parse_mode: "HTML" }));
+    }
+    if (arg === "egyptian" || arg === "مصري") {
+      setTtsStyle("egyptian");
+      return void (await ctx.reply("🗣️ تم ضبط نطق الريكوردات على <b>اللهجة المصرية</b>.", { parse_mode: "HTML" }));
+    }
     const row = state.getChat(ctx.chat.id);
     const cur = row?.voice_mode ?? 0;
     let next: number;
@@ -353,46 +360,6 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
           ? "🎙️ <b>الرد الصوتي: عند الفويس فقط</b>\nإذا أرسلت لي فويس سأرد عليك بريكورد، وإذا أرسلت نصاً سأرد بنص فقط."
           : "🔇 <b>الرد الصوتي: مغلق</b>\nسنكتفي بالرسائل النصية فقط (ويمكنك تغييره في أي وقت عبر /voice).";
     await ctx.reply(msg, { parse_mode: "HTML" });
-  });
-
-async function launchLiveVoiceWithFeedback(ctx: Context, chatId: number) {
-  const loadingMsg = await ctx.reply("⏳ جاري تشغيل خادم المحادثة الصوتية وتجهيز النفق الآمن (HTTPS)…");
-  try {
-    const res = await startLiveVoiceSession(chatId);
-    const lines = [
-      "<b>🎙️ جلسة المحادثة الصوتية الحية جاهزة</b>",
-      "━━━━━━━━━━━━━━━",
-      res.tunnelUrl
-        ? `📱 <b>للهاتف أو أي جهاز (HTTPS):</b>\n${esc(res.tunnelUrl)}`
-        : `⚠️ <b>تعذّر إنشاء نفق الهاتف (HTTPS):</b> ${esc(res.tunnelError || "غير متاح")}`,
-      "",
-      `💻 <b>على نفس الجهاز (localhost):</b>\n<code>${esc(res.localUrl)}</code>`,
-    ];
-    const kb = new InlineKeyboard().text("⏹️ إيقاف الجلسة الحية", "act:stop_livevoice");
-    await ctx.api
-      .editMessageText(chatId, loadingMsg.message_id, lines.join("\n"), {
-        parse_mode: "HTML",
-        reply_markup: kb,
-        link_preview_options: { is_disabled: true },
-      })
-      .catch(() =>
-        ctx.reply(lines.join("\n"), { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } })
-      );
-  } catch (e: any) {
-    const errText = `⚠️ تعذّر تشغيل المحادثة الحية:\n<code>${esc(truncate(e?.message ?? String(e), 300))}</code>`;
-    await ctx.api
-      .editMessageText(chatId, loadingMsg.message_id, errText, { parse_mode: "HTML" })
-      .catch(() => ctx.reply(errText, { parse_mode: "HTML" }));
-  }
-}
-
-  bot.command("livevoice", async (ctx) => {
-    const arg = (ctx.match ?? "").trim().toLowerCase();
-    if (arg === "stop" || arg === "إيقاف" || arg === "off") {
-      const stopped = stopLiveVoiceSession();
-      return void (await ctx.reply(stopped ? "⏹️ تم إيقاف جلسة المحادثة الصوتية الحية." : "لا توجد جلسة محادثة حية شغالة حالياً."));
-    }
-    await launchLiveVoiceWithFeedback(ctx, ctx.chat.id);
   });
 
   bot.command("update", async (ctx) => {
@@ -752,17 +719,6 @@ async function launchLiveVoiceWithFeedback(ctx: Context, chatId: number) {
     } catch {
       await ctx.answerCallbackQuery("⚠️ فشل");
     }
-  });
-
-  bot.callbackQuery("act:livevoice", async (ctx) => {
-    await ctx.answerCallbackQuery("⏳ جاري التجهيز...");
-    await launchLiveVoiceWithFeedback(ctx, ctx.chat!.id);
-  });
-
-  bot.callbackQuery("act:stop_livevoice", async (ctx) => {
-    const stopped = stopLiveVoiceSession();
-    await ctx.answerCallbackQuery(stopped ? "⏹️ تم الإيقاف" : "غير نشطة");
-    await ctx.editMessageText(stopped ? "⏹️ تم إيقاف جلسة المحادثة الصوتية الحية." : "الجلسة متوقفة بالفعل.").catch(() => {});
   });
 
   bot.callbackQuery("act:check_update", async (ctx) => {

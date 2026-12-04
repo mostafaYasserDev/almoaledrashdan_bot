@@ -1,5 +1,5 @@
 import { InlineKeyboard, type Bot } from "grammy";
-import { CFG, getBotName } from "../config";
+import { CFG, getBotName, setTtsStyle } from "../config";
 import { esc, truncate } from "../format";
 import { shortModel } from "../models";
 import * as state from "../state";
@@ -22,8 +22,6 @@ function mainMenuView(chatId?: number) {
   const kb = new InlineKeyboard()
     .text("🤖 الذكاء والموديلات والصوت", "menu:ai")
     .row()
-    .text("🎙️ محادثة صوتية حية (Live)", "act:livevoice")
-    .row()
     .text("📂 الملفات والنظام", "menu:sys")
     .text("⏰ التذكيرات والذاكرة", "menu:prod")
     .row()
@@ -44,6 +42,10 @@ function mainMenuView(chatId?: number) {
   };
 }
 
+function ttsStyleLabel(): string {
+  return CFG.ttsStyle === "egyptian" ? "🗣️ النطق: مصري" : "🗣️ النطق: فصحى";
+}
+
 function aiMenuView(chatId: number) {
   const row = state.getChat(chatId);
   const voiceLabel = voiceModeLabel(row?.voice_mode ?? 0);
@@ -55,13 +57,12 @@ function aiMenuView(chatId: number) {
     .text("🕵️ تغيير الوكيل", "act:agent")
     .row()
     .text(voiceLabel, "act:voice")
+    .text(ttsStyleLabel(), "act:tts_style")
+    .row()
     .text(tLabel, "act:transcript_mode")
-    .row()
-    .text("🎙️ محادثة صوتية حية (Live)", "act:livevoice")
-    .row()
     .text("📜 الجلسات السابقة", "act:sessions")
-    .text("📤 تصدير المحادثة", "act:export")
     .row()
+    .text("📤 تصدير المحادثة", "act:export")
     .text("🆕 بدء جلسة جديدة", "act:new")
     .row()
     .text("🔙 رجوع للقائمة", "menu:main")
@@ -228,6 +229,14 @@ export function registerMenu(bot: Bot, onRestart?: () => void) {
           ? "🎙️ الرد الصوتي: عند الفويس فقط (ريكورد عند إرسال فويس)"
           : "🔇 الرد الصوتي: مغلق (رسائل نصية فقط)";
     await ctx.answerCallbackQuery(msg);
+  });
+
+  bot.callbackQuery("act:tts_style", async (ctx) => {
+    const next = CFG.ttsStyle === "egyptian" ? "fusha" : "egyptian";
+    setTtsStyle(next);
+    const v = aiMenuView(ctx.chat!.id);
+    await ctx.editMessageText(v.text, { parse_mode: "HTML", reply_markup: v.reply_markup }).catch(() => {});
+    await ctx.answerCallbackQuery(next === "egyptian" ? "🗣️ النطق الآن: مصري" : "🗣️ النطق الآن: فصحى واضحة");
   });
 
   bot.callbackQuery("act:transcript_mode", async (ctx) => {

@@ -19,13 +19,16 @@ export type SpeechResult = {
   notice?: string;
 };
 
-/** Strip markdown/code blocks so TTS reads clean natural prose. */
+/** Strip markdown/code/URLs/emojis and add natural pauses so TTS reads clean Arabic prose. */
 export function prepareSpeechText(md: string, maxChars = 700): string {
   let text = md
     .replace(/```[\s\S]*?```/g, " — يوجد كود برمجي في الرسالة — ")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/[#>*_~`]/g, "")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
+    .replace(/[#>*_~`•━═|]/g, " ")
+    .replace(/\n+/g, "، ")
     .replace(/\s+/g, " ")
     .trim();
   if (text.length > maxChars) {
@@ -297,29 +300,4 @@ export async function synthesizeSpeechResult(mdText: string, voice = CFG.ttsVoic
 export async function synthesizeArabicVoice(mdText: string): Promise<InputFile | null> {
   const res = await synthesizeSpeechResult(mdText);
   return res?.file ?? null;
-}
-
-/** Fast direct MP3 synthesis for browser <audio> playback (skips ffmpeg OGG transcoding). */
-export async function synthesizeBrowserMp3(mdText: string): Promise<{
-  buffer: Buffer;
-  mimeType: string;
-  engine: "google-tts" | "edge-tts";
-} | null> {
-  const clean = prepareSpeechText(mdText, 450);
-  if (!clean) return null;
-  try {
-    const mp3s = await synthesizeGoogleTtsMp3(clean);
-    if (mp3s.length) {
-      return { buffer: Buffer.concat(mp3s), mimeType: "audio/mpeg", engine: "google-tts" };
-    }
-  } catch (e: any) {
-    console.error("Browser Google TTS failed:", e?.message ?? e);
-  }
-  try {
-    const mp3 = await synthesizeEdgeMp3(clean);
-    if (mp3.length) return { buffer: mp3, mimeType: "audio/mpeg", engine: "edge-tts" };
-  } catch (e: any) {
-    console.error("Browser Edge TTS failed:", e?.message ?? e);
-  }
-  return null;
 }
