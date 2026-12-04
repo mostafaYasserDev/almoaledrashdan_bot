@@ -187,7 +187,14 @@ export async function startLiveVoiceSession(chatId: number): Promise<{
           const voicePrompt = `[محادثة صوتية حية — أجب بالعربية بأسلوب طبيعي ومختصر في جملتين أو ثلاث مناسبة للنطق الصوتي دون أكواد أو جداول]\n\n${userText}`;
           await oc.sendPrompt(sessionId, voicePrompt);
           const reply = (await waitForAssistantReply(sessionId, before)) || "حاضر، تمام.";
-          const speech = await synthesizeSpeechResult(reply);
+          let speech = null;
+          let ttsNotice: string | undefined;
+          try {
+            speech = await synthesizeSpeechResult(reply);
+            ttsNotice = speech?.notice;
+          } catch (ttsErr: any) {
+            ttsNotice = `⚠️ تعذّر توليد صوت الخادم (${ttsErr?.message ?? String(ttsErr)}) — تم تفعيل نطق المتصفح.`;
+          }
 
           return Response.json({
             transcript: userText,
@@ -195,6 +202,7 @@ export async function startLiveVoiceSession(chatId: number): Promise<{
             audioBase64: speech ? speech.buffer.toString("base64") : null,
             mimeType: speech?.mimeType ?? null,
             engine: speech?.engine ?? null,
+            notice: ttsNotice ?? null,
           });
         } catch (e: any) {
           return Response.json({ error: e?.message ?? String(e) }, { status: 500 });

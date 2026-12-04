@@ -13,6 +13,7 @@ export const permIndex = new Map<string, { sessionID: string; requestID: string;
 export const notifiedJobs = new Set<string>();
 export const fallbackTried = new Map<string, string[]>();
 export const injectedSessions = new Set<string>();
+const notifiedTtsNotices = new Set<string>();
 
 const chatLocks = new Map<number, Promise<void>>();
 
@@ -137,10 +138,26 @@ export async function runPrompt(
         void synthesizeSpeechResult(finalText)
           .then(async (voice) => {
             if (!voice) return;
+            if (voice.notice) {
+              const key = `${chatId}:${voice.notice.slice(0, 60)}`;
+              if (!notifiedTtsNotices.has(key)) {
+                notifiedTtsNotices.add(key);
+                await bot.api
+                  .sendMessage(chatId, voice.notice, { parse_mode: "HTML", link_preview_options: { is_disabled: true } })
+                  .catch(() => {});
+              }
+            }
             if (voice.isVoiceNote) await bot.api.sendVoice(chatId, voice.file);
             else await bot.api.sendAudio(chatId, voice.file, { title: getBotName() });
           })
-          .catch((e) => console.error("TTS failed:", e));
+          .catch((e: any) => {
+            console.error("TTS failed:", e);
+            void bot.api
+              .sendMessage(chatId, `⚠️ تعذّر إرسال الرد الصوتي:\n<code>${esc(truncate(e?.message ?? String(e), 250))}</code>`, {
+                parse_mode: "HTML",
+              })
+              .catch(() => {});
+          });
       }
       void drainQueue(bot, chatId);
     };

@@ -5,6 +5,7 @@ export type UpdateCheckResult = {
   commits: string[];
   currentSha: string;
   remoteSha: string;
+  lastCommit: string;
 };
 
 async function runCmd(args: string[], cwd = APP_DIR): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -24,11 +25,12 @@ export async function checkForUpdates(): Promise<UpdateCheckResult> {
   }
   const cur = await runCmd(["git", "rev-parse", "--short", "HEAD"]);
   const rem = await runCmd(["git", "rev-parse", "--short", "origin/main"]);
+  const lastRes = await runCmd(["git", "log", "-1", "--pretty=format:%h — %s"]);
   const countRes = await runCmd(["git", "rev-list", "--count", "HEAD..origin/main"]);
   const behind = Number(countRes.stdout) || 0;
   let commits: string[] = [];
   if (behind > 0) {
-    const logRes = await runCmd(["git", "log", "--oneline", "-n", "5", "HEAD..origin/main"]);
+    const logRes = await runCmd(["git", "log", "--pretty=format:%h • %s", "-n", "8", "HEAD..origin/main"]);
     commits = logRes.stdout ? logRes.stdout.split("\n").filter(Boolean) : [];
   }
   return {
@@ -36,6 +38,7 @@ export async function checkForUpdates(): Promise<UpdateCheckResult> {
     commits,
     currentSha: cur.stdout,
     remoteSha: rem.stdout,
+    lastCommit: lastRes.stdout,
   };
 }
 

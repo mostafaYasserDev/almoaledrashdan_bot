@@ -1,30 +1,47 @@
 import { InlineKeyboard, type Bot } from "grammy";
 import { CFG, getBotName } from "../config";
 import { esc, truncate } from "../format";
+import { shortModel } from "../models";
 import * as state from "../state";
 import { isContactEnabled, setContactEnabled } from "./contact";
 import { clearPendingInput } from "./groupMenu";
-
-function mainMenuView() {
-  const kb = new InlineKeyboard()
-    .text("🤖 الذكاء والموديلات", "menu:ai")
-    .text("📂 الملفات والنظام", "menu:sys")
-    .row()
-    .text("⏰ التذكيرات والذاكرة", "menu:prod")
-    .text("📬 رسائل الزوار", "menu:contact")
-    .row()
-    .text("🛡️ الجروبات والقنوات", "menu:groups")
-    .text("✖️ إغلاق", "menu:close");
-  return {
-    text: `<b>🎛️ لوحة تحكم ${esc(getBotName())}</b>\nاختار القسم اللي عايزه بدون حفظ أوامر:`,
-    reply_markup: kb,
-  };
-}
 
 function voiceModeLabel(mode?: number | null): string {
   if (mode === 2) return "🔊 الصوت: دائماً";
   if (mode === 0) return "🔇 الصوت: مغلق";
   return "🎙️ الصوت: تلقائي";
+}
+
+function mainMenuView(chatId?: number) {
+  const row = chatId ? state.getChat(chatId) : null;
+  const unread = state.countUniqueGuests(true);
+  const rems = chatId ? state.listReminders(chatId).length : 0;
+  const vLabel = voiceModeLabel(row?.voice_mode ?? 1);
+  const model = shortModel(row?.model || CFG.defaultModel);
+
+  const kb = new InlineKeyboard()
+    .text("🤖 الذكاء والموديلات والصوت", "menu:ai")
+    .row()
+    .text("🎙️ محادثة صوتية حية (Live)", "act:livevoice")
+    .row()
+    .text("📂 الملفات والنظام", "menu:sys")
+    .text("⏰ التذكيرات والذاكرة", "menu:prod")
+    .row()
+    .text(unread > 0 ? `🔴 رسائل الزوار (${unread})` : "📬 رسائل الزوار", "menu:contact")
+    .text("🛡️ الجروبات والقنوات", "menu:groups")
+    .row()
+    .text("🆕 التحديثات والإضافات الجديدة", "act:check_update")
+    .row()
+    .text("✖️ إغلاق القائمة", "menu:close");
+  return {
+    text: [
+      `<b>🎛️ لوحة تحكم ${esc(getBotName())}</b>`,
+      `━━━━━━━━━━━━━━━`,
+      `🧠 <code>${esc(model)}</code>  •  ${vLabel}`,
+      `📬 غير مقروء: <b>${unread}</b>  •  ⏰ التذكيرات: <b>${rems}</b>`,
+    ].join("\n"),
+    reply_markup: kb,
+  };
 }
 
 function aiMenuView(chatId: number) {
@@ -37,18 +54,27 @@ function aiMenuView(chatId: number) {
     .text("🧠 تغيير الموديل", "act:model")
     .text("🕵️ تغيير الوكيل", "act:agent")
     .row()
-    .text("📜 الجلسات السابقة", "act:sessions")
     .text(voiceLabel, "act:voice")
-    .row()
     .text(tLabel, "act:transcript_mode")
-    .text("🎙️ محادثة Live", "act:livevoice")
     .row()
+    .text("🎙️ محادثة صوتية حية (Live)", "act:livevoice")
+    .row()
+    .text("📜 الجلسات السابقة", "act:sessions")
     .text("📤 تصدير المحادثة", "act:export")
-    .text("🆕 جلسة جديدة", "act:new")
     .row()
-    .text("🔙 رجوع", "menu:main");
+    .text("🆕 بدء جلسة جديدة", "act:new")
+    .row()
+    .text("🔙 رجوع للقائمة", "menu:main")
+    .row()
+    .text("✖️ إغلاق", "menu:close");
   return {
-    text: `<b>🤖 الذكاء والموديلات</b>\nالموديل: <code>${esc(row?.model || CFG.defaultModel)}</code>\nالوكيل: <code>${esc(row?.agent || CFG.defaultAgent)}</code>`,
+    text: [
+      `<b>🤖 الذكاء والموديلات والصوت</b>`,
+      `━━━━━━━━━━━━━━━`,
+      `الموديل: <code>${esc(row?.model || CFG.defaultModel)}</code>`,
+      `الوكيل: <code>${esc(row?.agent || CFG.defaultAgent)}</code>`,
+      `الوضع الصوتي: ${voiceLabel}`,
+    ].join("\n"),
     reply_markup: kb,
   };
 }
@@ -59,16 +85,17 @@ function sysMenuView(chatId: number) {
     .text("📂 متصفح الملفات", "act:files")
     .text("📌 المشاريع المحفوظة", "act:bookmarks")
     .row()
-    .text("🖥️ صحة اللاب", "act:sys")
+    .text("🖥️ صحة الجهاز", "act:sys")
     .text("📝 تعديلات Git", "act:diff")
     .row()
     .text("⚙️ المهام الخلفية", "act:jobs")
-    .text("⬇️ تحديث البوت", "act:check_update")
-    .row()
     .text("🔄 إعادة تشغيل البوت", "act:restart")
-    .text("🔙 رجوع", "menu:main");
+    .row()
+    .text("🔙 رجوع للقائمة", "menu:main")
+    .row()
+    .text("✖️ إغلاق", "menu:close");
   return {
-    text: `<b>📂 الملفات والنظام</b>\nمجلد العمل: <code>${esc(row?.workdir || CFG.workdir)}</code>`,
+    text: `<b>📂 الملفات والنظام</b>\n━━━━━━━━━━━━━━━\nمجلد العمل: <code>${esc(row?.workdir || CFG.workdir)}</code>`,
     reply_markup: kb,
   };
 }
@@ -84,9 +111,11 @@ function prodMenuView(chatId: number) {
     .text(`⚡ الاختصارات (${scs})`, "act:shortcuts")
     .text("📋 الطابور", "act:queue")
     .row()
-    .text("🔙 رجوع", "menu:main");
+    .text("🔙 رجوع للقائمة", "menu:main")
+    .row()
+    .text("✖️ إغلاق", "menu:close");
   return {
-    text: "<b>⏰ التذكيرات والذاكرة والاختصارات</b>\nلإضافة جديد اكتب: <code>/remind</code> أو <code>/remember</code> أو <code>/shortcut</code>",
+    text: "<b>⏰ التذكيرات والذاكرة والاختصارات</b>\n━━━━━━━━━━━━━━━\nلإضافة جديد اكتب: <code>/remind</code> أو <code>/remember</code> أو <code>/shortcut</code>",
     reply_markup: kb,
   };
 }
@@ -124,9 +153,9 @@ function contactMenuView(onlyUnread = false, page = 0) {
   if (blocked.length) {
     kb.text(`🚫 المحظورين (${blocked.length})`, "act:blocked").row();
   }
-  kb.text("🔙 رجوع", "menu:main");
+  kb.text("🔙 رجوع للقائمة", "menu:main").row().text("✖️ إغلاق", "menu:close");
   return {
-    text: `<b>📬 بوابة التواصل والزوار</b>\nالحالة: ${enabled ? "مفتوحة 🔓" : "مغلقة 🔒"} | الزوار: ${totalGuests} | غير مقروء: ${totalUnread}\n\n<i>اضغط على أي زائر لعرض محادثته بالكامل:</i>`,
+    text: `<b>📬 بوابة التواصل والزوار</b>\n━━━━━━━━━━━━━━━\nالحالة: ${enabled ? "مفتوحة 🔓" : "مغلقة 🔒"} | الزوار: ${totalGuests} | غير مقروء: ${totalUnread}\n\n<i>اضغط على أي زائر لعرض محادثته بالكامل:</i>`,
     reply_markup: kb,
   };
 }
@@ -134,7 +163,7 @@ function contactMenuView(onlyUnread = false, page = 0) {
 export function registerMenu(bot: Bot, onRestart?: () => void) {
   bot.command("menu", async (ctx) => {
     if (ctx.from?.id) await clearPendingInput(bot, ctx.from.id);
-    const v = mainMenuView();
+    const v = mainMenuView(ctx.chat.id);
     await ctx.reply(v.text, { parse_mode: "HTML", reply_markup: v.reply_markup });
   });
 
@@ -153,7 +182,7 @@ export function registerMenu(bot: Bot, onRestart?: () => void) {
         ? prodMenuView(chatId)
         : tab === "contact"
         ? contactMenuView(onlyUnread, page)
-        : mainMenuView();
+        : mainMenuView(chatId);
     await ctx.editMessageText(v.text, { parse_mode: "HTML", reply_markup: v.reply_markup }).catch(() => {});
     await ctx.answerCallbackQuery();
   });

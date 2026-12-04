@@ -770,16 +770,43 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
     try {
       const info = await checkForUpdates();
       if (info.behind === 0) {
-        return void (await ctx.reply(`✅ أنت على أحدث إصدار (<code>${esc(info.currentSha)}</code>).`, { parse_mode: "HTML" }));
+        const kb = new InlineKeyboard()
+          .text("🔄 إعادة الفحص", "act:check_update")
+          .row()
+          .text("🔙 رجوع للقائمة", "menu:main")
+          .row()
+          .text("✖️ إغلاق", "menu:close");
+        const msg = [
+          `<b>✅ أنت على أحدث إصدار</b>`,
+          `━━━━━━━━━━━━━━━`,
+          `الإصدار الحالي: <code>${esc(info.currentSha)}</code>`,
+          info.lastCommit ? `آخر تحديث مثبّت:\n• <code>${esc(info.lastCommit)}</code>` : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        return void (await ctx.editMessageText(msg, { parse_mode: "HTML", reply_markup: kb }).catch(() =>
+          ctx.reply(msg, { parse_mode: "HTML", reply_markup: kb })
+        ));
       }
       const list = info.commits.map((c) => `• <code>${esc(c)}</code>`).join("\n");
-      const kb = new InlineKeyboard().text("⬇️ تثبيت التحديث الآن", "act:do_update");
-      await ctx.reply(
-        `🆕 <b>يوجد ${info.behind} تحديث جديد</b>\n\n${list}`,
-        { parse_mode: "HTML", reply_markup: kb }
+      const kb = new InlineKeyboard()
+        .text("✅ تأكيد وتثبيت التحديث الآن", "act:do_update")
+        .row()
+        .text("🔙 رجوع للقائمة", "menu:main")
+        .row()
+        .text("✖️ إغلاق", "menu:close");
+      const msg = [
+        `🆕 <b>يتوفر تحديث جديد (${info.behind})</b>`,
+        `الإصدار: <code>${esc(info.currentSha)}</code> ← <code>${esc(info.remoteSha)}</code>`,
+        `━━━━━━━━━━━━━━━`,
+        `<b>✨ التغييرات والإضافات الجديدة:</b>`,
+        list,
+      ].join("\n");
+      await ctx.editMessageText(msg, { parse_mode: "HTML", reply_markup: kb }).catch(() =>
+        ctx.reply(msg, { parse_mode: "HTML", reply_markup: kb })
       );
     } catch (e: any) {
-      await ctx.reply(`⚠️ تعذّر الفحص: ${esc(e?.message ?? String(e))}`, { parse_mode: "HTML" });
+      await ctx.reply(`⚠️ تعذّر الفحص: <code>${esc(truncate(e?.message ?? String(e), 300))}</code>`, { parse_mode: "HTML" });
     }
   });
 
