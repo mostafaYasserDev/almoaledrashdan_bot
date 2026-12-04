@@ -3,6 +3,7 @@ import { CFG, getBotName } from "./config";
 import { esc, truncate } from "./format";
 import * as oc from "./oc";
 import * as state from "./state";
+import { dispatchMediaDirectives } from "./mediaBridge";
 import { synthesizeSpeechResult } from "./tts";
 import { Turn } from "./turn";
 
@@ -110,12 +111,12 @@ export async function runPrompt(
     if (!injectedSessions.has(sessionId)) {
       injectedSessions.add(sessionId);
       const mems = state.listMemories(chatId);
-      const voiceHint =
-        "[ملاحظة نظام: البوت يدعم استقبال الفويسات وإرسال ردود صوتية (ريكوردات) تلقائياً للمستخدم. لا تقل أبداً أنك لا تستطيع إرسال ريكوردات أو التواصل صوتياً.]";
+      const systemHint =
+        "[ملاحظة نظام: (1) البوت يدعم استقبال الفويسات وإرسال ردود صوتية (ريكوردات). (2) يمكنك إرسال أي صورة أو فيديو أو ملف أو صوت أو لقطة شاشة من جهاز المستخدم إلى تليجرام مباشرة عبر كتابة وسم في سطر مستقل بردك: [TG_SCREENSHOT] أو [TG_PHOTO:/full/path/to/image.png] أو [TG_VIDEO:/full/path/to/video.mp4] أو [TG_DOC:/full/path/to/file] أو [TG_AUDIO:/full/path/to/audio.mp3]. لا تقل أبداً أنك لا تستطيع إرسال صور أو ملفات أو لقطات شاشة.]";
       const memBlock = mems.length
         ? `[ذاكرة دائمة عن المستخدم — التزم بها عند الحاجة:\n${mems.map((m) => `- ${m.content}`).join("\n")}]`
         : "";
-      promptToSend = [voiceHint, memBlock, text].filter(Boolean).join("\n\n");
+      promptToSend = [systemHint, memBlock, text].filter(Boolean).join("\n\n");
     }
     if (wantsVoice) {
       promptToSend = `[ملاحظة: سيتم إرسال ردك كرسالة صوتية — اكتب بالعربية الفصحى الصحيحة أو العامية المصرية الواضحة بأسلوب طبيعي ومختصر مناسب للاستماع، وتجنب أي تعبيرات خليجية أو جداول معقدة.]\n\n${promptToSend}`;
@@ -132,6 +133,11 @@ export async function runPrompt(
       activeTurns.delete(sessionId);
       fallbackTried.delete(sessionId);
       const row = state.getChat(chatId);
+      if (finalText && finalText.trim()) {
+        void dispatchMediaDirectives(bot, chatId, finalText, row?.workdir || CFG.workdir).catch((e) =>
+          console.error("Media bridge failed:", e)
+        );
+      }
       const curMode = row?.voice_mode ?? 0;
       const shouldSpeak = curMode === 2 || (curMode === 1 && Boolean(opts?.isVoiceInput));
       if (shouldSpeak && finalText && finalText.trim()) {

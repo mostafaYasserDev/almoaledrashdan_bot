@@ -3,6 +3,7 @@ import { readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { CFG } from "../config";
 import { esc, truncate } from "../format";
+import { sendMediaFile } from "../mediaBridge";
 import { activeTurns, sessionChatCache, withChatLock } from "../runtime";
 import * as oc from "../oc";
 import * as state from "../state";
@@ -54,21 +55,7 @@ export function buildFilesView(dirPath: string) {
 }
 
 export async function sendFileToChat(bot: Bot, chatId: number, rawPath: string, workdir: string) {
-  const expanded = rawPath.replace(/^~(?=\/|$)/, process.env.HOME || "");
-  const full = resolve(workdir, expanded);
-  let st;
-  try {
-    st = statSync(full);
-  } catch {
-    return void (await bot.api.sendMessage(chatId, `⚠️ الملف غير موجود: <code>${esc(full)}</code>`, { parse_mode: "HTML" }));
-  }
-  if (st.isDirectory()) {
-    return void (await bot.api.sendMessage(chatId, "⚠️ ده مجلد مش ملف؛ استخدم /files لتصفحه."));
-  }
-  if (st.size > 48 * 1024 * 1024) {
-    return void (await bot.api.sendMessage(chatId, "⚠️ الملف أكبر من حد تليجرام (50MB)."));
-  }
-  await bot.api.sendDocument(chatId, new InputFile(full));
+  await sendMediaFile(bot, chatId, rawPath, "auto", workdir);
 }
 
 export function registerFiles(bot: Bot) {

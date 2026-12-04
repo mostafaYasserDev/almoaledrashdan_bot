@@ -12,6 +12,7 @@ import { buildFilesView } from "./files";
 import { exitLiveChat } from "./contact";
 import { buildGroupPanel, clearPendingInput } from "./groupMenu";
 import { isChatAdmin } from "./groups";
+import { dispatchMediaDirectives } from "../mediaBridge";
 import { applyUpdate, checkForUpdates, scheduleServiceRestart } from "../updater";
 
 function buildHelpText(): string {
@@ -360,6 +361,11 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
           ? "🎙️ <b>الرد الصوتي: عند الفويس فقط</b>\nإذا أرسلت لي فويس سأرد عليك بريكورد، وإذا أرسلت نصاً سأرد بنص فقط."
           : "🔇 <b>الرد الصوتي: مغلق</b>\nسنكتفي بالرسائل النصية فقط (ويمكنك تغييره في أي وقت عبر /voice).";
     await ctx.reply(msg, { parse_mode: "HTML" });
+  });
+
+  bot.command(["screenshot", "ss"], async (ctx) => {
+    await ctx.replyWithChatAction("upload_photo");
+    await dispatchMediaDirectives(bot, ctx.chat.id, "[TG_SCREENSHOT]");
   });
 
   bot.command("update", async (ctx) => {
@@ -719,6 +725,12 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
     } catch {
       await ctx.answerCallbackQuery("⚠️ فشل");
     }
+  });
+
+  bot.callbackQuery("act:screenshot", async (ctx) => {
+    await ctx.answerCallbackQuery("📸 جاري التقاط الشاشة...");
+    await ctx.replyWithChatAction("upload_photo").catch(() => {});
+    await dispatchMediaDirectives(bot, ctx.chat!.id, "[TG_SCREENSHOT]");
   });
 
   bot.callbackQuery("act:check_update", async (ctx) => {
