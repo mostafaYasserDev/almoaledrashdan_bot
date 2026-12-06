@@ -241,6 +241,7 @@ const server = Bun.serve({
     if (req.method === "POST" && url.pathname === "/api/verify-groq") {
       const body = await req.json().catch(() => ({}));
       const groqKey = sanitizeEnvVal(String(body.groqKey ?? ""));
+      const geminiKey = sanitizeEnvVal(String(body.geminiKey ?? ""));
       if (!groqKey) return Response.json({ ok: false, error: "أدخل مفتاح Groq أولاً" }, { status: 400 });
       try {
         const res = await fetch("https://api.groq.com/openai/v1/models", {
@@ -266,6 +267,7 @@ const server = Bun.serve({
         "ودود وعملي يمزج بين الفصحى البسيطة واللهجة اللطيفة";
       const allowedUsers = sanitizeEnvVal(String(body.allowedUsers ?? ""));
       const groqKey = sanitizeEnvVal(String(body.groqKey ?? ""));
+      const geminiKey = sanitizeEnvVal(String(body.geminiKey ?? ""));
       const workdir = sanitizeEnvVal(String(body.workdir ?? "")) || HOME;
       const defaultModel = sanitizeEnvVal(String(body.defaultModel ?? "")) || "opencode/deepseek-v4.1-flash-free";
       const defaultAgent = sanitizeEnvVal(String(body.defaultAgent ?? "")) || "assistant";
@@ -286,6 +288,7 @@ const server = Bun.serve({
       ];
       if (botName) envLines.push(`BOT_NAME=${botName}`);
       if (groqKey) envLines.push(`GROQ_API_KEY=${groqKey}`);
+      if (geminiKey) envLines.push(`GEMINI_API_KEY=${geminiKey}`);
 
       writeFileSync(ENV_PATH, envLines.join("\n") + "\n", "utf8");
       if (process.platform !== "win32") {

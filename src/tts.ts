@@ -7,6 +7,7 @@ import { CFG, HOME, TMP_DIR } from "./config";
 const EDGE_VOICE = "ar-EG-ShakirNeural";
 const GROQ_TTS_URL = "https://api.groq.com/openai/v1/audio/speech";
 const GROQ_TTS_MODEL = "canopylabs/orpheus-arabic-saudi";
+const GEMINI_TTS_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent";
 export const GROQ_TERMS_URL = "https://console.groq.com/playground?model=canopylabs%2Forpheus-arabic-saudi";
 export const GROQ_ARABIC_VOICES = ["abdullah", "fahad", "sultan", "lulwa", "noura", "aisha"] as const;
 
@@ -15,7 +16,7 @@ export type SpeechResult = {
   isVoiceNote: boolean;
   mimeType: string;
   buffer: Buffer;
-  engine: "groq-orpheus" | "edge-tts" | "google-tts";
+  engine: "gemini-tts" | "edge-tts" | "groq-orpheus" | "google-tts";
   notice?: string;
 };
 
@@ -102,6 +103,40 @@ export function resolveFfmpeg(): string | null {
   return null;
 }
 
+async function synthesizeGeminiPcm(clean: string, style: string): Promise<Buffer> {
+  if (!CFG.geminiKey) throw new Error("GEMINI_API_KEY not configured");
+  const direction =
+    style === "egyptian"
+      ? "اقرأ النص التالي بصوت بشري مصري دافئ وطبيعي وهادئ:"
+      : "اقرأ النص التالي بصوت بشري عربي فصيح واضح ودافئ وطبيعي:";
+
+  const res = await fetch(`${GEMINI_TTS_URL}?key=${encodeURIComponent(CFG.geminiKey)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: `${direction}\n\n${clean}` }] }],
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: "Charon" },
+          },
+        },
+      },
+    }),
+    signal: AbortSignal.timeout(25_000),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Gemini TTS ${res.status}: ${errText.slice(0, 220)}`);
+  }
+  const j: any = await res.json();
+  const b64 = j?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+  if (!b64) throw new Error("Gemini TTS لم يُرجع بيانات صوتية");
+  return Buffer.from(b64, "base64");
+}
+
 async function synthesizeGroqChunks(chunks: string[], voice = CFG.ttsVoice || "abdullah"): Promise<Buffer[]> {
   if (!CFG.groqKey) throw new Error("GROQ_API_KEY not configured");
   const out: Buffer[] = [];
@@ -130,13 +165,13 @@ async function synthesizeGroqChunks(chunks: string[], voice = CFG.ttsVoice || "a
   return out;
 }
 
-async function synthesizeEdgeMp3(clean: string): Promise<Buffer> {
+async function synthesizeEdgeMp3Once(clean: string): Promise<Buffer> {
   const tts = new MsEdgeTTS();
   await tts.setMetadata(EDGE_VOICE, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
   const { audioStream } = tts.toStream(clean);
   const chunks: Buffer[] = [];
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Edge TTS timeout")), 10_000);
+    const timer = setTimeout(() => reject(new Error("Edge TTS timeout")), 14_000);
     audioStream.on("data", (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
     audioStream.on("end", () => {
       clearTimeout(timer);
@@ -148,6 +183,14 @@ async function synthesizeEdgeMp3(clean: string): Promise<Buffer> {
     });
   });
   return Buffer.concat(chunks);
+}
+
+async function synthesizeEdgeMp3(clean: string): Promise<Buffer> {
+  try {
+    return await synthesizeEdgeMp3Once(clean);
+  } catch {
+    return await synthesizeEdgeMp3Once(clean);
+  }
 }
 
 async function synthesizeGoogleTtsMp3(clean: string): Promise<Buffer[]> {
@@ -166,13 +209,35 @@ async function synthesizeGoogleTtsMp3(clean: string): Promise<Buffer[]> {
   return out;
 }
 
-async function transcodeToOggOpus(ffmpegPath: string, buffers: Buffer[], inputExt: "wav" | "mp3"): Promise<Buffer> {
+async function transcodeToOggOpus(ffmpegPath: string, buffers: Buffer[], inputExt: "wav" | "mp3" | "pcm"): Promise<Buffer> {
   const jobDir = join(TMP_DIR, `tts-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
   mkdirSync(jobDir, { recursive: true });
   try {
     const outPath = join(jobDir, "reply.ogg");
     let args: string[];
-    if (buffers.length === 1) {
+    if (inputExt === "pcm") {
+      const inPath = join(jobDir, "in0.pcm");
+      writeFileSync(inPath, buffers[0]);
+      args = [
+        ffmpegPath,
+        "-y",
+        "-f",
+        "s16le",
+        "-ar",
+        "24000",
+        "-ac",
+        "1",
+        "-i",
+        inPath,
+        "-c:a",
+        "libopus",
+        "-b:a",
+        "32k",
+        "-vbr",
+        "on",
+        outPath,
+      ];
+    } else if (buffers.length === 1) {
       const inPath = join(jobDir, `in0.${inputExt}`);
       writeFileSync(inPath, buffers[0]);
       args = [ffmpegPath, "-y", "-i", inPath, "-c:a", "libopus", "-b:a", "32k", "-vbr", "on", "-ac", "1", "-ar", "24000", outPath];
@@ -219,7 +284,12 @@ async function transcodeToOggOpus(ffmpegPath: string, buffers: Buffer[], inputEx
   }
 }
 
-/** Synthesize Arabic speech: clean Fusha (Google TTS) or Egyptian (Edge ar-EG) by default; Saudi Groq Orpheus only if TTS_STYLE=saudi. */
+/**
+ * Synthesize natural human-sounding Arabic speech:
+ * 1) Gemini 2.5 Flash TTS (if GEMINI_API_KEY is configured — studio human quality)
+ * 2) Microsoft Edge Neural TTS (free, zero API key — default)
+ * 3) Google Translate TTS (last-resort fallback only)
+ */
 export async function synthesizeSpeechResult(mdText: string, voice = CFG.ttsVoice || "abdullah"): Promise<SpeechResult | null> {
   const clean = prepareSpeechText(mdText);
   if (!clean) return null;
@@ -232,71 +302,61 @@ export async function synthesizeSpeechResult(mdText: string, voice = CFG.ttsVoic
     try {
       const chunks = splitSpeechChunks(clean, 185);
       const wavs = await synthesizeGroqChunks(chunks, voice);
-      if (wavs.length) {
-        if (ffmpeg) {
-          const ogg = await transcodeToOggOpus(ffmpeg, wavs, "wav");
-          return { file: new InputFile(ogg, "reply.ogg"), isVoiceNote: true, mimeType: "audio/ogg", buffer: ogg, engine: "groq-orpheus" };
-        }
-        if (wavs.length === 1) {
-          return { file: new InputFile(wavs[0], "reply.wav"), isVoiceNote: false, mimeType: "audio/wav", buffer: wavs[0], engine: "groq-orpheus" };
-        }
+      if (wavs.length && ffmpeg) {
+        const ogg = await transcodeToOggOpus(ffmpeg, wavs, "wav");
+        return { file: new InputFile(ogg, "reply.ogg"), isVoiceNote: true, mimeType: "audio/ogg", buffer: ogg, engine: "groq-orpheus" };
       }
     } catch (e: any) {
       const msg = String(e?.message ?? e);
       console.error("Groq Orpheus TTS failed:", msg);
       notice = msg.includes("terms acceptance")
         ? `⚠️ لتفعيل صوت Groq Orpheus، افتح الرابط واضغط <b>Accept Terms</b> لمرة واحدة:\n${GROQ_TERMS_URL}`
-        : `⚠️ تعذّر صوت Groq (${msg.slice(0, 120)}) — تم التحويل للفصحى.`;
+        : `⚠️ تعذّر صوت Groq (${msg.slice(0, 120)}) — تم التحويل للمحرك البديل.`;
     }
   }
 
-  const tryEdge = async (): Promise<SpeechResult | null> => {
-    const mp3 = await synthesizeEdgeMp3(clean);
-    if (!mp3.length) return null;
-    if (ffmpeg) {
-      try {
-        const ogg = await transcodeToOggOpus(ffmpeg, [mp3], "mp3");
-        return { file: new InputFile(ogg, "reply.ogg"), isVoiceNote: true, mimeType: "audio/ogg", buffer: ogg, engine: "edge-tts", notice };
-      } catch {}
+  // 1. Gemini 2.5 Flash TTS (free tier with GEMINI_API_KEY — highest natural human quality)
+  if (CFG.geminiKey && ffmpeg) {
+    try {
+      const pcm = await synthesizeGeminiPcm(clean, style);
+      if (pcm.length) {
+        const ogg = await transcodeToOggOpus(ffmpeg, [pcm], "pcm");
+        return { file: new InputFile(ogg, "reply.ogg"), isVoiceNote: true, mimeType: "audio/ogg", buffer: ogg, engine: "gemini-tts", notice };
+      }
+    } catch (e: any) {
+      const msg = String(e?.message ?? e);
+      console.error("Gemini TTS failed, falling back to Edge Neural:", msg);
+      notice = `⚠️ تعذّر Gemini TTS (${msg.slice(0, 110)}) — تم التحويل إلى Edge Neural.`;
     }
-    return { file: new InputFile(mp3, "reply.mp3"), isVoiceNote: false, mimeType: "audio/mpeg", buffer: mp3, engine: "edge-tts", notice };
-  };
+  }
 
-  const tryGoogleFusha = async (): Promise<SpeechResult | null> => {
-    const mp3s = await synthesizeGoogleTtsMp3(clean);
-    if (!mp3s.length) return null;
-    if (ffmpeg) {
+  // 2. Microsoft Edge Neural TTS (default free engine, zero key required)
+  try {
+    const mp3 = await synthesizeEdgeMp3(clean);
+    if (mp3.length) {
+      if (ffmpeg) {
+        try {
+          const ogg = await transcodeToOggOpus(ffmpeg, [mp3], "mp3");
+          return { file: new InputFile(ogg, "reply.ogg"), isVoiceNote: true, mimeType: "audio/ogg", buffer: ogg, engine: "edge-tts", notice };
+        } catch {}
+      }
+      return { file: new InputFile(mp3, "reply.mp3"), isVoiceNote: false, mimeType: "audio/mpeg", buffer: mp3, engine: "edge-tts", notice };
+    }
+  } catch (e: any) {
+    console.error("Edge Neural TTS failed, falling back to Google TTS:", e?.message ?? e);
+  }
+
+  // 3. Last-resort fallback: Google Translate TTS
+  const mp3s = await synthesizeGoogleTtsMp3(clean);
+  if (!mp3s.length) return null;
+  if (ffmpeg) {
+    try {
       const ogg = await transcodeToOggOpus(ffmpeg, mp3s, "mp3");
       return { file: new InputFile(ogg, "reply.ogg"), isVoiceNote: true, mimeType: "audio/ogg", buffer: ogg, engine: "google-tts", notice };
-    }
-    const merged = Buffer.concat(mp3s);
-    return { file: new InputFile(merged, "reply.mp3"), isVoiceNote: false, mimeType: "audio/mpeg", buffer: merged, engine: "google-tts", notice };
-  };
-
-  if (style === "egyptian") {
-    try {
-      const edge = await tryEdge();
-      if (edge) return edge;
-    } catch (e: any) {
-      console.error("Edge Egyptian TTS failed, falling back to Google Fusha:", e?.message ?? e);
-    }
-    try {
-      const gf = await tryGoogleFusha();
-      if (gf) return gf;
-    } catch (e: any) {
-      console.error("Google Fusha fallback failed:", e?.message ?? e);
-    }
-    return null;
+    } catch {}
   }
-
-  // Default: Fusha (Google TTS) -> Edge Egyptian fallback
-  try {
-    const gf = await tryGoogleFusha();
-    if (gf) return gf;
-  } catch (e: any) {
-    console.error("Google Fusha TTS failed, falling back to Edge TTS:", e?.message ?? e);
-  }
-  return tryEdge();
+  const merged = Buffer.concat(mp3s);
+  return { file: new InputFile(merged, "reply.mp3"), isVoiceNote: false, mimeType: "audio/mpeg", buffer: merged, engine: "google-tts", notice };
 }
 
 export async function synthesizeArabicVoice(mdText: string): Promise<InputFile | null> {

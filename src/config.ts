@@ -53,6 +53,7 @@ export const CFG = {
     process.env.BOT_PERSONA ||
     "ودود وعملي يمزج بين الفصحى المبسطة واللهجة اللطيفة",
   groqKey: env.GROQ_API_KEY || "",
+  geminiKey: env.GEMINI_API_KEY || process.env.GEMINI_API_KEY || "",
   ttsStyle: (env.TTS_STYLE || "fusha") as "fusha" | "egyptian" | "saudi",
   ttsVoice: env.TTS_VOICE || "abdullah",
   models: csv(env.MODELS).length ? csv(env.MODELS) : DEFAULT_MODELS,

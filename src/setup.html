@@ -546,6 +546,14 @@
         </button>
         <div class="accordion-body" id="advBody">
           <div class="field">
+            <label>
+              <span>مفتاح Gemini API (اختياري ومجاني — لصوت بشري واقعي)</span>
+              <a class="hint-tag" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">احصل عليه مجاناً ↗</a>
+            </label>
+            <input id="geminiKey" type="password" placeholder="AIza..." autocomplete="off" />
+            <p class="helper">اختياري: يفعّل صوت Gemini 2.5 Flash TTS البشري الطبيعي، وبدونه يعمل Edge Neural مجاناً تلقائياً.</p>
+          </div>
+          <div class="field">
             <label><span>مجلد العمل الافتراضي (WORKDIR)</span></label>
             <input id="workdir" type="text" placeholder="/home/user" />
           </div>
@@ -759,6 +767,7 @@
             persona: $("persona").value,
             allowedUsers,
             groqKey: $("groqKey").value.trim(),
+            geminiKey: $("geminiKey").value.trim(),
             workdir: $("workdir").value.trim(),
             defaultModel: $("defaultModel").value.trim(),
             defaultAgent: $("defaultAgent").value.trim(),
