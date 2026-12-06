@@ -1,4 +1,4 @@
-import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
+import { EdgeTTS } from "@andresaya/edge-tts";
 import { InputFile } from "grammy";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -166,23 +166,11 @@ async function synthesizeGroqChunks(chunks: string[], voice = CFG.ttsVoice || "a
 }
 
 async function synthesizeEdgeMp3Once(clean: string): Promise<Buffer> {
-  const tts = new MsEdgeTTS();
-  await tts.setMetadata(EDGE_VOICE, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-  const { audioStream } = tts.toStream(clean);
-  const chunks: Buffer[] = [];
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Edge TTS timeout")), 14_000);
-    audioStream.on("data", (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
-    audioStream.on("end", () => {
-      clearTimeout(timer);
-      resolve();
-    });
-    audioStream.on("error", (err: Error) => {
-      clearTimeout(timer);
-      reject(err);
-    });
+  const tts = new EdgeTTS();
+  await tts.synthesize(clean, EDGE_VOICE, {
+    outputFormat: "audio-24khz-48kbitrate-mono-mp3",
   });
-  return Buffer.concat(chunks);
+  return tts.toBuffer();
 }
 
 async function synthesizeEdgeMp3(clean: string): Promise<Buffer> {
@@ -343,7 +331,9 @@ export async function synthesizeSpeechResult(mdText: string, voice = CFG.ttsVoic
       return { file: new InputFile(mp3, "reply.mp3"), isVoiceNote: false, mimeType: "audio/mpeg", buffer: mp3, engine: "edge-tts", notice };
     }
   } catch (e: any) {
-    console.error("Edge Neural TTS failed, falling back to Google TTS:", e?.message ?? e);
+    const msg = String(e?.message ?? e);
+    console.error("Edge Neural TTS failed, falling back to Google TTS:", msg);
+    notice = notice || `⚠️ تعذّر Edge Neural TTS (${msg.slice(0, 100)}) — تم التحويل مؤقتاً للاحتياطي.`;
   }
 
   // 3. Last-resort fallback: Google Translate TTS

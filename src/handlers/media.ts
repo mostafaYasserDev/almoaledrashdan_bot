@@ -48,7 +48,7 @@ async function refineTranscript(raw: string): Promise<string> {
           {
             role: "system",
             content:
-              "صحّح الأخطاء الإملائية الواضحة في النص الصوتي المفرّغ التالي (بالعربية أو اللهجة المصرية أو المصطلحات التقنية الإنجليزية) دون تغيير المعنى أو الأسلوب أو إضافة أو حذف كلمات. أعد النص المصحح فقط دون أي شرح.",
+              "صحّح فقط الأخطاء الإملائية الواضحة في النص الصوتي المفرّغ التالي مع الحفاظ التام على لهجة المتحدث الأصلية (مصري، خليجي، شامي، مغاربي، أو فصحى) دون تغيير المفردات أو المعنى. أعد النص المصحح فقط دون أي شرح.",
           },
           { role: "user", content: raw },
         ],
@@ -79,8 +79,6 @@ async function preprocessAudioForWhisper(inputPath: string): Promise<{ path: str
         "-i",
         inputPath,
         "-vn",
-        "-af",
-        "highpass=f=80,dynaudnorm=f=150:g=15",
         "-ar",
         "16000",
         "-ac",
@@ -100,20 +98,32 @@ async function preprocessAudioForWhisper(inputPath: string): Promise<{ path: str
   return { path: inputPath, filename: `audio${ext}`, mimeType: "audio/ogg", cleanup: false };
 }
 
+async function tryLocalWhisper(wavPath: string): Promise<string | null> {
+  if (!CFG.localWhisperBin || !CFG.localWhisperModel) return null;
+  try {
+    const proc = Bun.spawn(
+      [CFG.localWhisperBin, "-m", CFG.localWhisperModel, "-f", wavPath, "-l", "ar", "--no-timestamps"],
+      { stdout: "pipe", stderr: "ignore" }
+    );
+    const [code, out] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+    if (code === 0 && out.trim()) return out.trim();
+  } catch {}
+  return null;
+}
+
 export async function transcribe(path: string, filename: string, mimeType: string): Promise<string> {
-  if (!CFG.groqKey) throw new Error("مفتاح Groq مش موجود للصوت");
   const prepared = await preprocessAudioForWhisper(path);
   try {
+    const localText = await tryLocalWhisper(prepared.path);
+    if (localText) return localText;
+
+    if (!CFG.groqKey) throw new Error("مفتاح Groq مش موجود لتفريغ الصوت");
     const bytes = readFileSync(prepared.path);
     const form = new FormData();
     form.append("file", new Blob([bytes], { type: prepared.cleanup ? prepared.mimeType : mimeType }), prepared.cleanup ? prepared.filename : filename);
     form.append("model", "whisper-large-v3");
     form.append("language", "ar");
     form.append("temperature", "0");
-    form.append(
-      "prompt",
-      "السلام عليكم، إزيك عامل إيه؟ عايز أفتح الملف أو أبعت رسالة أو أعدّل الكود في المشروع على اللابتوب."
-    );
     form.append("response_format", "json");
     const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
       method: "POST",
