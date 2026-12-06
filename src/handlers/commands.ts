@@ -878,7 +878,8 @@ export function registerCommands(bot: Bot, onRestart?: () => void) {
       return void (await ctx.editMessageText(`⚠️ تعذّر التحديث:\n<code>${esc(truncate(res.output, 500))}</code>`, { parse_mode: "HTML" }).catch(() => {}));
     }
     await ctx.editMessageText("✅ تم تنزيل التحديث بنجاح! جاري إعادة تشغيل البوت الآن...").catch(() => {});
-    scheduleServiceRestart();
+    if (onRestart) setTimeout(() => onRestart(), 800);
+    else scheduleServiceRestart();
   });
 
   bot.callbackQuery("act:ps", async (ctx) => {

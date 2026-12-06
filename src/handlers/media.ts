@@ -5,6 +5,7 @@ import { CFG, TMP_DIR } from "../config";
 import { esc, truncate } from "../format";
 import { runPrompt } from "../runtime";
 import * as state from "../state";
+import { resolveFfmpeg } from "../tts";
 import { tryHandleOwnerReply } from "./contact";
 import { tryHandleChannelPostInput } from "./groupMenu";
 
@@ -63,30 +64,71 @@ async function refineTranscript(raw: string): Promise<string> {
   }
 }
 
+async function preprocessAudioForWhisper(inputPath: string): Promise<{ path: string; filename: string; mimeType: string; cleanup: boolean }> {
+  const ffmpeg = resolveFfmpeg();
+  if (!ffmpeg) {
+    const ext = inputPath.includes(".") ? inputPath.slice(inputPath.lastIndexOf(".")) : ".ogg";
+    return { path: inputPath, filename: `audio${ext}`, mimeType: "audio/ogg", cleanup: false };
+  }
+  const wavPath = `${inputPath}.16k.wav`;
+  try {
+    const proc = Bun.spawn(
+      [
+        ffmpeg,
+        "-y",
+        "-i",
+        inputPath,
+        "-vn",
+        "-af",
+        "highpass=f=80,dynaudnorm=f=150:g=15",
+        "-ar",
+        "16000",
+        "-ac",
+        "1",
+        "-c:a",
+        "pcm_s16le",
+        wavPath,
+      ],
+      { stdout: "ignore", stderr: "ignore" }
+    );
+    const code = await proc.exited;
+    if (code === 0 && statSync(wavPath).size > 0) {
+      return { path: wavPath, filename: "audio.wav", mimeType: "audio/wav", cleanup: true };
+    }
+  } catch {}
+  const ext = inputPath.includes(".") ? inputPath.slice(inputPath.lastIndexOf(".")) : ".ogg";
+  return { path: inputPath, filename: `audio${ext}`, mimeType: "audio/ogg", cleanup: false };
+}
+
 export async function transcribe(path: string, filename: string, mimeType: string): Promise<string> {
   if (!CFG.groqKey) throw new Error("مفتاح Groq مش موجود للصوت");
-  const bytes = readFileSync(path);
-  const form = new FormData();
-  form.append("file", new Blob([bytes], { type: mimeType }), filename);
-  form.append("model", "whisper-large-v3");
-  form.append("language", "ar");
-  form.append("temperature", "0");
-  form.append(
-    "prompt",
-    "رسالة صوتية بالعربية الفصحى أو اللهجة المصرية، قد تحتوي على مصطلحات تقنية مثل OpenCode, Telegram, GitHub, API, Bun, TypeScript, Menu, Screenshot."
-  );
-  form.append("response_format", "json");
-  const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${CFG.groqKey}` },
-    body: form,
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (!res.ok) throw new Error(`Groq ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  const j: any = await res.json();
-  const raw = String(j.text ?? "").trim();
-  if (!raw) return "";
-  return refineTranscript(raw);
+  const prepared = await preprocessAudioForWhisper(path);
+  try {
+    const bytes = readFileSync(prepared.path);
+    const form = new FormData();
+    form.append("file", new Blob([bytes], { type: prepared.cleanup ? prepared.mimeType : mimeType }), prepared.cleanup ? prepared.filename : filename);
+    form.append("model", "whisper-large-v3");
+    form.append("language", "ar");
+    form.append("temperature", "0");
+    form.append(
+      "prompt",
+      "السلام عليكم، إزيك عامل إيه؟ عايز أفتح الملف أو أبعت رسالة أو أعدّل الكود في المشروع على اللابتوب."
+    );
+    form.append("response_format", "json");
+    const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${CFG.groqKey}` },
+      body: form,
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) throw new Error(`Groq ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    const j: any = await res.json();
+    const raw = String(j.text ?? "").trim();
+    if (!raw) return "";
+    return refineTranscript(raw);
+  } finally {
+    if (prepared.cleanup) safeUnlink(prepared.path);
+  }
 }
 
 function safeUnlink(path: string) {

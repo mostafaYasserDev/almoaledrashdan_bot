@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 
 $RepoUrl = "https://github.com/mostafaYasserDev/almoaledrashdan_bot.git"
 $TargetDir = Join-Path $env:USERPROFILE "almoaledrashdan_bot"

@@ -1,4 +1,6 @@
-import { APP_DIR } from "./config";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { APP_DIR, HOME } from "./config";
 
 export type UpdateCheckResult = {
   behind: number;
@@ -58,30 +60,55 @@ export async function applyUpdate(): Promise<{ ok: boolean; output: string }> {
   return { ok: true, output: pull.stdout || "تم التحديث بنجاح." };
 }
 
-export function scheduleServiceRestart() {
-  setTimeout(() => {
-    try {
-      if (process.platform === "linux") {
-        Bun.spawn(["systemctl", "--user", "restart", "opencode-telegram.service"], {
-          stdout: "ignore",
-          stderr: "ignore",
-          stdin: "ignore",
-        });
-      } else if (process.platform === "darwin") {
+export function spawnDetachedBot() {
+  const logPath = join(APP_DIR, "bot.log");
+  const bunBin = Bun.which("bun") || process.execPath;
+  const proc = Bun.spawn([bunBin, "run", "src/index.ts"], {
+    cwd: APP_DIR,
+    stdin: "ignore",
+    stdout: Bun.file(logPath),
+    stderr: Bun.file(logPath),
+    detached: true,
+  } as any);
+  proc.unref();
+}
+
+export async function relaunchBot(cleanup?: () => Promise<void>) {
+  if (cleanup) {
+    await cleanup().catch(() => {});
+  }
+  try {
+    if (process.platform === "linux" && process.env.INVOCATION_ID) {
+      Bun.spawn(["systemctl", "--user", "restart", "opencode-telegram.service"], {
+        stdout: "ignore",
+        stderr: "ignore",
+        stdin: "ignore",
+      });
+      setTimeout(() => process.exit(0), 400);
+      return;
+    }
+    if (process.platform === "darwin") {
+      const plistPath = join(HOME, "Library/LaunchAgents/com.rashdan.bot.plist");
+      if (existsSync(plistPath)) {
         const uid = typeof process.getuid === "function" ? process.getuid() : 501;
         Bun.spawn(["launchctl", "kickstart", "-k", `gui/${uid}/com.rashdan.bot`], {
           stdout: "ignore",
           stderr: "ignore",
           stdin: "ignore",
         });
-      } else if (process.platform === "win32") {
-        Bun.spawn(["schtasks", "/Run", "/TN", "OpenCodeTelegramBot"], {
-          stdout: "ignore",
-          stderr: "ignore",
-          stdin: "ignore",
-        });
+        setTimeout(() => process.exit(0), 400);
+        return;
       }
-    } catch {}
-    setTimeout(() => process.exit(0), 500);
-  }, 1200);
+    }
+  } catch {}
+
+  // Windows, or manual terminal execution on Linux/macOS: spawn a fresh detached instance
+  spawnDetachedBot();
+  setTimeout(() => process.exit(0), 300);
+}
+
+export function scheduleServiceRestart(cleanup?: () => Promise<void>) {
+  setTimeout(() => {
+    void relaunchBot(cleanup);
+  }, 800);
 }

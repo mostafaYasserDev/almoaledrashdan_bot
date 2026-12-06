@@ -16,9 +16,11 @@ function findOpenCode(): string | null {
   const candidates =
     process.platform === "win32"
       ? [
-          join(HOME, ".bun/bin/opencode.exe"),
           join(HOME, ".opencode/bin/opencode.exe"),
+          join(HOME, ".opencode/bin/opencode.cmd"),
+          join(HOME, ".bun/bin/opencode.exe"),
           join(process.env.APPDATA || "", "npm/opencode.cmd"),
+          join(process.env.LOCALAPPDATA || "", "Programs/OpenCode/opencode.exe"),
         ]
       : [
           join(HOME, ".opencode/bin/opencode"),
@@ -52,7 +54,7 @@ async function setupAutoStartAndRun(): Promise<{ ok: boolean; message: string }>
   const bunBin = process.execPath;
   const logPath = join(APP_DIR, "bot.log");
 
-  // 1. Windows: Startup VBS script + detached background run
+  // 1. Windows: Startup VBS script + Scheduled Task + detached background run
   if (process.platform === "win32") {
     try {
       const startupDir = join(
@@ -60,15 +62,27 @@ async function setupAutoStartAndRun(): Promise<{ ok: boolean; message: string }>
         "Microsoft/Windows/Start Menu/Programs/Startup"
       );
       mkdirSync(startupDir, { recursive: true });
-      const vbsPath = join(startupDir, "RashdanBot.vbs");
-      const vbs = `Set WshShell = CreateObject("WScript.Shell")\nWshShell.CurrentDirectory = "${APP_DIR.replace(/\\/g, "\\\\")}"\nWshShell.Run """${bunBin.replace(/\\/g, "\\\\")}"" run src/index.ts", 0, False\n`;
+      const vbsPath = join(startupDir, "OpenCodeTelegramBot.vbs");
+      const vbs = `Set WshShell = CreateObject("WScript.Shell")\nWshShell.CurrentDirectory = "${APP_DIR.replace(/\\/g, "\\\\")}"\nWshShell.Run "cmd /c """"${bunBin.replace(/\\/g, "\\\\")}"" run src/index.ts >> bot.log 2>&1""", 0, False\n`;
       writeFileSync(vbsPath, vbs, "utf8");
+      await runCmd([
+        "schtasks",
+        "/Create",
+        "/F",
+        "/TN",
+        "OpenCodeTelegramBot",
+        "/SC",
+        "ONLOGON",
+        "/TR",
+        `wscript.exe "${vbsPath}"`,
+      ]);
       const proc = Bun.spawn([bunBin, "run", "src/index.ts"], {
         cwd: APP_DIR,
         stdin: "ignore",
         stdout: Bun.file(logPath),
         stderr: Bun.file(logPath),
-      });
+        detached: true,
+      } as any);
       proc.unref();
       return { ok: true, message: "تم التشغيل وإضافة البوت لبدء التشغيل التلقائي في ويندوز" };
     } catch (e: any) {

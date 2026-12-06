@@ -13,6 +13,7 @@ import { registerMenu } from "./handlers/menu";
 import * as oc from "./oc";
 import { startReminderScheduler } from "./reminders";
 import { closeDb } from "./state";
+import { relaunchBot } from "./updater";
 
 if (!CFG.token) {
   console.error("TELEGRAM_BOT_TOKEN مش موجود في .env");
@@ -32,7 +33,7 @@ let stopReminders: (() => void) | null = null;
 let stopChannelPosts: (() => void) | null = null;
 let tmpCleanupTimer: ReturnType<typeof setInterval> | null = null;
 
-const shutdown = async (sig: string) => {
+const shutdown = async (sig: string, exitProcess = true) => {
   console.log(`Shutting down (${sig})…`);
   ac.abort();
   stopReminders?.();
@@ -41,10 +42,12 @@ const shutdown = async (sig: string) => {
   testServer?.stop();
   await bot.stop();
   closeDb();
-  process.exit(0);
+  if (exitProcess) process.exit(0);
 };
 
-const triggerRestart = () => void shutdown("RESTART");
+const triggerRestart = () => {
+  void relaunchBot(() => shutdown("RESTART", false));
+};
 
 // Group & Channel handlers run in their own isolated chat types
 registerGroups(bot);
