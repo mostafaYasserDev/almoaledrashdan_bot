@@ -90,6 +90,8 @@ export function resolveFfmpeg(): string | null {
   const candidates = [
     Bun.which("ffmpeg"),
     join(HOME, ".local", "bin", "ffmpeg"),
+    join(HOME, ".local", "bin", "ffmpeg.exe"),
+    join(process.env.LOCALAPPDATA || "", "Microsoft", "WinGet", "Links", "ffmpeg.exe"),
     "/usr/bin/ffmpeg",
     "/usr/local/bin/ffmpeg",
     "/opt/homebrew/bin/ffmpeg",

@@ -1,4 +1,5 @@
 import { cpus, freemem, loadavg, totalmem, uptime } from "node:os";
+import { listTopProcesses } from "./deviceControl";
 import { esc, truncate } from "./format";
 import * as oc from "./oc";
 
@@ -23,16 +24,25 @@ export async function getSystemReport(): Promise<string> {
   const upHrs = Math.floor(uptime() / 3600);
   const upMins = Math.floor((uptime() % 3600) / 60);
 
-  const df = await runCmd(["df", "-h", "/"]);
-  const dfLine = df.stdout.split("\n")[1] ?? "";
-  const dfParts = dfLine.split(/\s+/);
-  const diskInfo = dfParts.length >= 5 ? `${dfParts[2]} / ${dfParts[1]} (${dfParts[4]})` : "غير متاح";
+  let diskInfo = "غير متاح";
+  if (process.platform === "win32") {
+    const drive = await runCmd([
+      "powershell",
+      "-NoProfile",
+      "-Command",
+      "$d = Get-PSDrive C; $u=[math]::Round($d.Used/1GB,1); $t=[math]::Round(($d.Used+$d.Free)/1GB,1); $p=[math]::Round(($d.Used/($d.Used+$d.Free))*100); \"$u GB / $t GB ($p%)\"",
+    ]);
+    if (drive.code === 0 && drive.stdout) diskInfo = drive.stdout;
+  } else {
+    const df = await runCmd(["df", "-h", "/"]);
+    const dfLine = df.stdout.split("\n")[1] ?? "";
+    const dfParts = dfLine.split(/\s+/);
+    if (dfParts.length >= 5) diskInfo = `${dfParts[2]} / ${dfParts[1]} (${dfParts[4]})`;
+  }
 
-  const ps = await runCmd(["ps", "-eo", "comm,%cpu,%mem", "--sort=-%mem"]);
-  const topProcs = ps.stdout
-    .split("\n")
-    .slice(1, 6)
-    .map((l) => `  • <code>${esc(l.trim())}</code>`)
+  const procs = await listTopProcesses(5).catch(() => []);
+  const topProcs = procs
+    .map((p) => `  • <code>${esc(p.name)} (${p.memMb} MB${p.cpu !== "—" ? ` • ${p.cpu}` : ""})</code>`)
     .join("\n");
 
   let ocStatus = "متوقف ❌";

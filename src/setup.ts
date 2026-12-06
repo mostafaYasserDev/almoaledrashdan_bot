@@ -108,6 +108,11 @@ async function setupAutoStartAndRun(): Promise<{ ok: boolean; message: string }>
     <string>src/index.ts</string>
   </array>
   <key>WorkingDirectory</key><string>${APP_DIR}</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>${join(HOME, ".bun/bin")}:${join(HOME, ".opencode/bin")}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardOutPath</key><string>${logPath}</string>

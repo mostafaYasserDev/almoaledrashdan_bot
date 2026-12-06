@@ -76,7 +76,11 @@ export async function startService(): Promise<boolean> {
         process.platform === "win32"
           ? `${join(HOME, ".opencode\\bin")};${join(HOME, ".bun\\bin")};${process.env.PATH || ""}`
           : `${join(HOME, ".opencode/bin")}:${join(HOME, ".bun/bin")}:${join(HOME, ".local/bin")}:/opt/homebrew/bin:${process.env.PATH || ""}`;
-      const proc = Bun.spawn([cli, "service", "start"], {
+      const launchCmd =
+        process.platform === "win32" && /\.(cmd|bat)$/i.test(cli)
+          ? ["cmd", "/c", cli, "service", "start"]
+          : [cli, "service", "start"];
+      const proc = Bun.spawn(launchCmd, {
         stdin: "ignore",
         stdout: "ignore",
         stderr: "ignore",
