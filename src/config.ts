@@ -58,6 +58,7 @@ export const CFG = {
   localWhisperModel: env.LOCAL_WHISPER_MODEL || "",
   ttsStyle: (env.TTS_STYLE || "fusha") as "fusha" | "egyptian" | "saudi",
   ttsVoice: env.TTS_VOICE || "abdullah",
+  edgeVoice: (env.EDGE_VOICE || "ar-EG-SalmaNeural") as "ar-EG-SalmaNeural" | "ar-EG-ShakirNeural" | "ar-SY-LaithNeural",
   models: csv(env.MODELS).length ? csv(env.MODELS) : DEFAULT_MODELS,
   fallbacks: csv(env.FALLBACKS).length
     ? csv(env.FALLBACKS)
@@ -81,4 +82,8 @@ export function getOwnerName(): string {
 
 export function setTtsStyle(style: "fusha" | "egyptian" | "saudi") {
   CFG.ttsStyle = style;
+}
+
+export function setEdgeVoice(v: "ar-EG-SalmaNeural" | "ar-EG-ShakirNeural" | "ar-SY-LaithNeural") {
+  CFG.edgeVoice = v;
 }

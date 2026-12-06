@@ -1,5 +1,5 @@
 import { InlineKeyboard, type Bot } from "grammy";
-import { CFG, getBotName, setTtsStyle } from "../config";
+import { CFG, getBotName, setEdgeVoice, setTtsStyle } from "../config";
 import { esc, truncate } from "../format";
 import { shortModel } from "../models";
 import * as state from "../state";
@@ -43,7 +43,13 @@ function mainMenuView(chatId?: number) {
 }
 
 function ttsStyleLabel(): string {
-  return CFG.ttsStyle === "egyptian" ? "🗣️ النطق: مصري" : "🗣️ النطق: فصحى";
+  return CFG.ttsStyle === "egyptian" ? "🗣️ اللهجة: مصري" : "🗣️ اللهجة: فصحى";
+}
+
+function edgeVoiceLabel(): string {
+  if (CFG.edgeVoice === "ar-EG-ShakirNeural") return "🎙️ الصوت: شاكر";
+  if (CFG.edgeVoice === "ar-SY-LaithNeural") return "🎙️ الصوت: ليث";
+  return "🎙️ الصوت: سلمى";
 }
 
 function aiMenuView(chatId: number) {
@@ -59,10 +65,12 @@ function aiMenuView(chatId: number) {
     .text(voiceLabel, "act:voice")
     .text(ttsStyleLabel(), "act:tts_style")
     .row()
+    .text(edgeVoiceLabel(), "act:edge_voice")
     .text(tLabel, "act:transcript_mode")
-    .text("📜 الجلسات السابقة", "act:sessions")
     .row()
+    .text("📜 الجلسات السابقة", "act:sessions")
     .text("📤 تصدير المحادثة", "act:export")
+    .row()
     .text("🆕 بدء جلسة جديدة", "act:new")
     .row()
     .text("🔙 رجوع للقائمة", "menu:main")
@@ -240,6 +248,21 @@ export function registerMenu(bot: Bot, onRestart?: () => void) {
     const v = aiMenuView(ctx.chat!.id);
     await ctx.editMessageText(v.text, { parse_mode: "HTML", reply_markup: v.reply_markup }).catch(() => {});
     await ctx.answerCallbackQuery(next === "egyptian" ? "🗣️ النطق الآن: مصري" : "🗣️ النطق الآن: فصحى واضحة");
+  });
+
+  bot.callbackQuery("act:edge_voice", async (ctx) => {
+    const cur = CFG.edgeVoice;
+    const next =
+      cur === "ar-EG-SalmaNeural"
+        ? "ar-EG-ShakirNeural"
+        : cur === "ar-EG-ShakirNeural"
+          ? "ar-SY-LaithNeural"
+          : "ar-EG-SalmaNeural";
+    setEdgeVoice(next);
+    const v = aiMenuView(ctx.chat!.id);
+    await ctx.editMessageText(v.text, { parse_mode: "HTML", reply_markup: v.reply_markup }).catch(() => {});
+    const label = next === "ar-EG-SalmaNeural" ? "سلمى (مصرية ناعمة)" : next === "ar-EG-ShakirNeural" ? "شاكر (مصري)" : "ليث (فصحى هادئة)";
+    await ctx.answerCallbackQuery(`🎙️ تم اختيار صوت: ${label}`);
   });
 
   bot.callbackQuery("act:transcript_mode", async (ctx) => {

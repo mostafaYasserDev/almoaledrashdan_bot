@@ -167,10 +167,52 @@ async function synthesizeGroqChunks(chunks: string[], voice = CFG.ttsVoice || "a
 
 async function synthesizeEdgeMp3Once(clean: string): Promise<Buffer> {
   const tts = new EdgeTTS();
-  await tts.synthesize(clean, EDGE_VOICE, {
+  await tts.synthesize(clean, CFG.edgeVoice || EDGE_VOICE, {
     outputFormat: "audio-24khz-48kbitrate-mono-mp3",
+    rate: "-4%",
   });
   return tts.toBuffer();
+}
+
+/** Add Arabic diacritics (Tashkeel) and expand numbers/symbols into spoken Arabic words via Groq. */
+export async function diacritizeForSpeech(cleanText: string, style: string): Promise<string> {
+  if (!CFG.groqKey || !cleanText.trim()) return cleanText;
+  try {
+    const styleNote =
+      style === "egyptian"
+        ? "مع الحفاظ على الكلمات المصرية إن وجدت وضبط حركاتها لتُنطق بشكل طبيعي"
+        : "بالتشكيل العربي الفصيح الكامل والدقيق (الفتحة والضمة والكسرة والشدة والسكون)";
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${CFG.groqKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "llama-3.3-70b-versatile",
+        temperature: 0.1,
+        max_tokens: 700,
+        messages: [
+          {
+            role: "system",
+            content: [
+              `أعد كتابة النص التالي للنطق الصوتي ${styleNote}.`,
+              "حوّل الأرقام والنسب المئوية والرموز إلى كلمات عربية منطوقة (مثلاً 50% -> خمسون في المئة).",
+              "أضف علامات الوقف المناسبة (، .) وأعد النص المشكول فقط دون أي مقدمة أو شرح.",
+            ].join(" "),
+          },
+          { role: "user", content: cleanText },
+        ],
+      }),
+      signal: AbortSignal.timeout(6_000),
+    });
+    if (!res.ok) return cleanText;
+    const j: any = await res.json();
+    const out = String(j?.choices?.[0]?.message?.content ?? "").trim();
+    return out || cleanText;
+  } catch {
+    return cleanText;
+  }
 }
 
 async function synthesizeEdgeMp3(clean: string): Promise<Buffer> {
@@ -220,15 +262,17 @@ async function transcodeToOggOpus(ffmpegPath: string, buffers: Buffer[], inputEx
         "-c:a",
         "libopus",
         "-b:a",
-        "32k",
+        "64k",
         "-vbr",
         "on",
+        "-ar",
+        "48000",
         outPath,
       ];
     } else if (buffers.length === 1) {
       const inPath = join(jobDir, `in0.${inputExt}`);
       writeFileSync(inPath, buffers[0]);
-      args = [ffmpegPath, "-y", "-i", inPath, "-c:a", "libopus", "-b:a", "32k", "-vbr", "on", "-ac", "1", "-ar", "24000", outPath];
+      args = [ffmpegPath, "-y", "-i", inPath, "-c:a", "libopus", "-b:a", "64k", "-vbr", "on", "-ac", "1", "-ar", "48000", outPath];
     } else {
       const listLines: string[] = [];
       for (let i = 0; i < buffers.length; i++) {
@@ -250,13 +294,13 @@ async function transcodeToOggOpus(ffmpegPath: string, buffers: Buffer[], inputEx
         "-c:a",
         "libopus",
         "-b:a",
-        "32k",
+        "64k",
         "-vbr",
         "on",
         "-ac",
         "1",
         "-ar",
-        "24000",
+        "48000",
         outPath,
       ];
     }
@@ -279,11 +323,12 @@ async function transcodeToOggOpus(ffmpegPath: string, buffers: Buffer[], inputEx
  * 3) Google Translate TTS (last-resort fallback only)
  */
 export async function synthesizeSpeechResult(mdText: string, voice = CFG.ttsVoice || "abdullah"): Promise<SpeechResult | null> {
-  const clean = prepareSpeechText(mdText);
-  if (!clean) return null;
+  const rawClean = prepareSpeechText(mdText);
+  if (!rawClean) return null;
 
   const ffmpeg = resolveFfmpeg();
   const style = CFG.ttsStyle || "fusha";
+  const clean = await diacritizeForSpeech(rawClean, style);
   let notice: string | undefined;
 
   if (style === "saudi" && CFG.groqKey) {
